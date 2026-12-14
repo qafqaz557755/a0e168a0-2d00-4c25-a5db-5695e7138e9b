@@ -1,0 +1,1092 @@
+import { getSupabaseClient, hasSupabaseConfig } from "./supabase-client.js";
+import { formatDate, getLocale, initializeI18n, languagePickerMarkup, localizedContent, t } from "./i18n.js";
+import { privacyPolicyContent } from "./privacy-policy.js";
+import { legalPages } from "./legal-pages.js";
+import { optimizeImageFile } from "./image-processing.js";
+import { activateAds, openConsentPreferences, renderAdSlot } from "./ads.js";
+
+let games = [];
+
+const state = { query: "", genre: "all", platform: "all", releaseYear: "all", priceType: "all", sortBy: "recent" };
+const app = document.querySelector("#app");
+document.querySelector("#localePicker").innerHTML = languagePickerMarkup();
+const dateLabel = value => formatDate(value);
+let backendDataActive = false;
+let publicClient = null;
+let activeBanners = [];
+let publicSections = [];
+let publicCategories = [];
+let publicPlatforms = [];
+let publicSettings = {};
+let publicNews = [];
+let isMaintenanceMode = false;
+let detailRequest = 0;
+let bannerRotationTimer;
+let signedInUser = null;
+let favoriteGameIds = new Set();
+let publicAuthListenerRegistered = false;
+const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[char]));
+function imageUrl(value) {
+  try {
+    const url = new URL(value);
+    if (!["http:","https:"].includes(url.protocol)) return "";
+    return `url(${encodeURI(url.href).replace(/[()'"]/g, char => `%${char.charCodeAt(0).toString(16)}`)})`;
+  } catch { return ""; }
+}
+function externalUrl(value) {
+  try {
+    const url=new URL(value);
+    return ["http:","https:"].includes(url.protocol)?escapeHTML(url.href):"";
+  } catch { return ""; }
+}
+function localizedValue(value) {
+  if(typeof value==="string")return value;
+  if(value&&typeof value==="object"&&!Array.isArray(value))return value[getLocale()]||value.tr||"";
+  return "";
+}
+function parseYoutubeUrl(value) {
+  try {
+    const url=new URL(value);
+    let id="";
+    if(url.hostname==="youtu.be")id=url.pathname.split("/").filter(Boolean)[0]||"";
+    if(["youtube.com","www.youtube.com","m.youtube.com","youtube-nocookie.com","www.youtube-nocookie.com"].includes(url.hostname)){
+      if(url.pathname==="/watch")id=url.searchParams.get("v")||"";
+      else {
+        const match=url.pathname.match(/^\/(?:embed|shorts|live)\/([A-Za-z0-9_-]{11})(?:\/|$)/);
+        id=match?.[1]||"";
+      }
+    }
+    return /^[A-Za-z0-9_-]{11}$/.test(id)?{id}:{id:""};
+  } catch {}
+  return {id:""};
+}
+
+async function loadPublicData() {
+  publicClient=getSupabaseClient();
+  if(!publicClient){backendDataActive=false;return;}
+  if(!publicAuthListenerRegistered) {
+    publicAuthListenerRegistered=true;
+    publicClient.auth.onAuthStateChange((_event,session)=>{
+      signedInUser=session?.user||null;
+      document.querySelector("#accountButton").textContent=signedInUser?"Profil":"Giriş yap";
+      syncReviewLoginAction();
+      favoriteGameIds=new Set();
+      updateFavoriteButtons();
+      if(signedInUser)void loadFavoriteIds().catch(error=>console.error("Could not load favorites:",error.message));
+    });
+    const {data:{session},error:authError}=await publicClient.auth.getSession();
+    if(authError&&authError.message!=="Auth session missing!")console.error("Could not check the current account:",authError.message);
+    signedInUser=session?.user||null;
+    document.querySelector("#accountButton").textContent=signedInUser?"Profil":"Giriş yap";
+    syncReviewLoginAction();
+    if(signedInUser)await loadFavoriteIds();
+  }
+  const [gameResult,bannerResult,sectionResult,categoryResult,platformResult,settingsResult,newsResult]=await Promise.all([
+    publicClient.from("games").select("*,game_categories(categories(*)),game_platforms(platforms(*))").eq("status","published").order("created_at",{ascending:false}),
+    publicClient.from("banners").select("*").eq("is_active",true).order("display_order"),
+    publicClient.from("homepage_sections").select("*").eq("is_active",true).order("display_order"),
+    publicClient.from("categories").select("*").eq("is_active",true).order("display_order"),
+    publicClient.from("platforms").select("*").eq("is_active",true).order("display_order"),
+    publicClient.from("website_settings").select("setting_key,setting_value"),
+    publicClient.from("news").select("*").eq("status","published").order("published_at",{ascending:false})
+  ]);
+  const failure=[gameResult,bannerResult,sectionResult,categoryResult,platformResult,settingsResult,newsResult].find(result=>result.error);
+  if(failure)throw failure.error;
+  games=(gameResult.data||[]).map(game=>{
+    const genres=(game.game_categories||[]).map(item=>t(localizedContent(item.categories,"name"))).filter(Boolean);
+    const platforms=(game.game_platforms||[]).map(item=>t(localizedContent(item.platforms,"name"))).filter(Boolean);
+    return {
+      ...game,id:game.id,title:localizedContent(game,"title"),short_description:localizedContent(game,"short_description"),
+      description:localizedContent(game,"description")||localizedContent(game,"short_description"),cover:game.cover_url,hero:game.background_url||game.cover_url,
+      genre:genres[0]||"",genres,platform:platforms.join(" · "),
+      rating:game.age_rating
+    };
+  });
+  activeBanners=bannerResult.data||[];
+  publicSections=(sectionResult.data||[]).map(section=>({
+    ...section,
+    games:section.game_ids?.length?section.game_ids.map(id=>games.find(game=>game.id===id)).filter(Boolean):
+      games.filter(game=>section.section_key==="featured"?game.is_featured:section.section_key==="trending"?game.is_trending:section.section_key==="popular"?game.is_popular:section.section_key==="recent"?game.is_new_release:false)
+  }));
+  publicCategories=categoryResult.data||[];
+  publicPlatforms=platformResult.data||[];
+  publicNews=newsResult.data||[];
+  publicSettings=Object.fromEntries((settingsResult.data||[]).map(setting=>[setting.setting_key,setting.setting_value]));
+  const settingValue=key=>localizedValue(publicSettings[key]);
+  document.title=t(settingValue("seo.title")||settingValue("site.name")||"GAMEEXORA");
+  let descriptionMeta=document.querySelector('meta[name="description"]');
+  if(!descriptionMeta){descriptionMeta=document.createElement("meta");descriptionMeta.name="description";document.head.append(descriptionMeta);}
+  descriptionMeta.content=settingValue("seo.description")||settingValue("site.description");
+  const brandName=settingValue("site.name");
+  if(brandName)document.querySelectorAll(".brand-name").forEach(node=>node.textContent=brandName);
+  const logo=externalUrl(settingValue("site.logo_url"));
+  const mark=document.querySelector(".brand-mark");
+  if(mark)mark.innerHTML=logo?`<img src="${logo}" alt="">`:"GX";
+  const favicon=externalUrl(settingValue("site.favicon_url"));
+  if(favicon){let icon=document.querySelector('link[rel="icon"]');if(!icon){icon=document.createElement("link");icon.rel="icon";document.head.append(icon);}icon.href=favicon;}
+  isMaintenanceMode=Boolean(publicSettings["site.maintenance"]?.enabled);
+  backendDataActive=true;
+}
+
+async function loadAdvertisingSettings() {
+  const client=getSupabaseClient();
+  if(!client)return;
+  const {data,error}=await client.from("website_settings").select("setting_value").eq("setting_key","advertising").maybeSingle();
+  if(error)throw error;
+  publicSettings.advertising=data?.setting_value||{};
+}
+
+async function trackPublicView(path,gameId) {
+  if(!publicClient)return;
+  const result=await publicClient.rpc("record_site_view",{viewed_path:path});
+  if(result.error){console.error("Could not record site view:",result.error.message);return;}
+  if(gameId) {
+    const gameView=await publicClient.rpc("record_game_view",{game_uuid:gameId});
+    if(gameView.error)console.error("Could not record game view:",gameView.error.message);
+  }
+}
+
+function card(game, index) {
+  const title=localizedContent(game,"title")||game.title;
+  return `<article class="game-card">
+    <button class="favorite-toggle${favoriteGameIds.has(game.id)?" is-favorite":""}" type="button" data-favorite-game="${escapeHTML(game.id)}" aria-pressed="${favoriteGameIds.has(game.id)}" aria-label="${escapeHTML(favoriteGameIds.has(game.id)?t("Remove from favorites"):t("Add to favorites"))}">♥</button>
+    <a href="#/game/${escapeHTML(game.id)}" aria-label="${escapeHTML(title)}">
+      <div class="card-media">
+        <img src="${escapeHTML(game.cover)}" alt="${escapeHTML(title)} ${escapeHTML(t("kapak görseli"))}" loading="lazy" />
+        <span class="card-index">${String(index + 1).padStart(2,"0")}</span>
+      </div>
+    </a>
+    <div class="card-info">
+      <h3><a href="#/game/${escapeHTML(game.id)}">${escapeHTML(title)}</a></h3>
+      <span class="card-platform">${escapeHTML(game.platform)}</span>
+    </div>
+  </article>`;
+}
+
+function home() {
+  if (backendDataActive) return databaseHome();
+  app.innerHTML=`<section class="public-empty"><span class="eyebrow">GAMEEXORA / SETUP REQUIRED</span><h1>Connect the live catalogue.</h1><p>The public store is disabled until Supabase is configured. Add the project URL and public anon key to <code>.env.local</code>, apply <code>supabase/schema.sql</code>, then visit <code>/admin</code> to publish games. No demo records are shown as live content.</p></section>`;
+}
+
+function databaseHome() {
+  if (!games.length) {
+    app.innerHTML = `<section class="empty-state public-empty"><div><span class="eyebrow">GAMEEXORA</span><h1>Yeni dünyalar<br>yakında.</h1><p>Henüz yayınlanmış oyun bulunmuyor.</p></div></section>`;
+    return;
+  }
+  if(isMaintenanceMode) {
+    const maintenanceMessage=localizedValue(publicSettings["site.maintenance"]?.message)||t("We will be back shortly.");
+    app.innerHTML=`<section class="public-empty"><span class="eyebrow">GAMEEXORA</span><h1>${escapeHTML(t("Temporarily offline."))}</h1><p>${escapeHTML(maintenanceMessage)}</p></section>`;
+    return;
+  }
+  const hero=games.find(game=>game.is_featured)||games[0];
+  const banner=activeBanners[0];
+  const heroImage=banner?.image_url||hero.hero||hero.cover;
+  const headline=localizedContent(banner,"title")||hero.title;
+  const description=localizedContent(banner,"description")||hero.description;
+  const heroTarget=banner?.destination_url?(banner.destination_url.startsWith("#/")?escapeHTML(banner.destination_url):externalUrl(banner.destination_url)||`#/game/${escapeHTML(hero.id)}`):`#/game/${escapeHTML(hero.id)}`;
+  const feature=games.find(game=>game.is_trending)||games[1]||hero;
+  const sections=publicSections.length?publicSections: [
+    {section_key:"trending",title:"Trending now",games:games.filter(g=>g.is_trending)},
+    {section_key:"popular",title:"Popular games",games:games.filter(g=>g.is_popular)},
+    {section_key:"recent",title:"Recently added",games:games.filter(g=>g.is_new_release)}
+  ];
+  const populated=sections.map(section=>({
+    ...section,
+    games:section.game_ids?.length?section.game_ids.map(id=>games.find(game=>game.id===id)).filter(Boolean):section.games||[]
+  })).filter(section=>section.is_active!==false&&section.games.length);
+  const freeGames=games.filter(game=>Number(game.price||0)===0).slice(0,4);
+  const platformSections=publicPlatforms.map(platform=>{
+    const name=t(localizedContent(platform,"name"));
+    return {name,games:games.filter(game=>String(game.platform||"").split(" · ").includes(name)).slice(0,4)};
+  }).filter(section=>section.games.length).slice(0,5);
+  const latestNews=publicNews.slice(0,3);
+  const adConfig=publicSettings.advertising;
+  const betweenSections=populated.length>1?renderAdSlot("home_between_sections",adConfig):"";
+  const freeSection=freeGames.length?`<section class="content-section"><div class="section-head"><h2 class="section-title">${escapeHTML(t("Free-to-play games"))}</h2><a class="section-link" href="#/catalog?price=free">${escapeHTML(t("View all"))}</a></div><div class="game-grid">${freeGames.map(card).join("")}</div></section>`:"";
+  const platformContent=platformSections.map(section=>`<section class="content-section"><div class="section-head"><h2 class="section-title">${escapeHTML(section.name)}</h2><a class="section-link" href="#/catalog">${escapeHTML(t("View all"))}</a></div><div class="game-grid">${section.games.map(card).join("")}</div></section>`).join("");
+  const newsContent=latestNews.length?`<section class="content-section"><div class="section-head"><h2 class="section-title">${escapeHTML(t("Latest gaming news"))}</h2><a class="section-link" href="#/news">${escapeHTML(t("View all"))}</a></div><div class="news-grid home-news-grid">${latestNews.map(article=>`<article class="news-card"><a href="#/news/${encodeURIComponent(article.slug)}"><div class="news-card-image" style="background-image:${imageUrl(article.cover_url)}"></div><div class="news-card-copy"><h2>${escapeHTML(localizedContent(article,"title"))}</h2><p>${escapeHTML(localizedContent(article,"summary"))}</p><small>${dateLabel(article.published_at||article.created_at)}</small></div></a></article>`).join("")}</div></section>`:"";
+  app.innerHTML=`<section class="hero">
+    <div class="hero-image" style="--hero-image:${imageUrl(heroImage)};--hero-mobile-image:${imageUrl(banner?.mobile_image_url)||imageUrl(heroImage)}"></div>
+    <div class="hero-content"><span class="eyebrow">${escapeHTML(t(banner?"Featured banner":"Featured game"))}</span>
+      <h1>${escapeHTML(headline)}</h1><p class="detail-description">${escapeHTML(description||"")}</p>
+      <div class="hero-actions"><a class="primary-button" href="${escapeHTML(heroTarget)}">${escapeHTML(localizedContent(banner,"button_text")||t("Explore now"))} <span>↗</span></a><a class="secondary-button" href="#/game/${escapeHTML(hero.id)}">${escapeHTML(t("View game"))}</a></div>
+    </div><div class="hero-count"><strong>01</strong><div class="hero-progress"></div><span>${String(activeBanners.length||games.length).padStart(2,"0")}</span></div>
+    ${activeBanners.length>1?`<div class="hero-banner-controls" aria-label="${escapeHTML(t("Homepage banners"))}">${activeBanners.map((_,index)=>`<button data-banner="${index}" aria-label="${escapeHTML(t("Show banner"))} ${index+1}" class="${index===0?"active":""}"></button>`).join("")}</div>`:""}
+  </section>${renderAdSlot("home_after_hero",adConfig)}
+  ${populated.map((section,index)=>`<section class="content-section"><div class="section-head"><h2 class="section-title">${escapeHTML(t(localizedContent(section,"title")||section.title))}</h2><a class="section-link" href="#/catalog">${escapeHTML(t("View all"))}</a></div><div class="game-grid">${section.games.slice(0,4).map(card).join("")}</div></section>${index===0?betweenSections:""}`).join("")}
+  ${renderAdSlot("home_below_collections",adConfig)}
+  <section class="feature-strip"><div class="feature-art" style="background-image:${imageUrl(feature.hero||feature.cover)}"></div><div class="feature-copy"><div><span class="eyebrow">${escapeHTML(t("Selected by GAMEEXORA"))}</span><h2>${escapeHTML(localizedContent(feature,"title")||feature.title)}</h2><p>${escapeHTML(localizedContent(feature,"description")||localizedContent(feature,"short_description"))}</p></div><div class="feature-footer"><a class="secondary-button" href="#/game/${escapeHTML(feature.id)}" style="background:#deddd5;color:#111;border:0">${escapeHTML(t("Explore game"))}</a></div></div></section>${freeSection}${platformContent}${newsContent}`;
+  setupBannerRotation(hero);
+}
+
+function setupBannerRotation(defaultGame) {
+  clearInterval(bannerRotationTimer);
+  if(activeBanners.length<2||window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  const hero=document.querySelector(".hero");
+  let index=0;
+  const showBanner=next=>{
+    index=(next+activeBanners.length)%activeBanners.length;
+    const banner=activeBanners[index];
+    const image=document.querySelector(".hero-image");
+    const title=document.querySelector(".hero h1");
+    const description=document.querySelector(".hero-content .detail-description");
+    const link=document.querySelector(".hero-actions .primary-button");
+    if(image){const nextImage=banner.image_url||defaultGame.hero||defaultGame.cover;image.style.setProperty("--hero-image",imageUrl(nextImage));image.style.setProperty("--hero-mobile-image",imageUrl(banner.mobile_image_url)||imageUrl(nextImage));}
+    if(title)title.textContent=localizedContent(banner,"title")||defaultGame.title;
+    if(description)description.textContent=localizedContent(banner,"description")||defaultGame.description||"";
+    if(link){link.href=banner.destination_url?.startsWith("#/")?banner.destination_url:externalUrl(banner.destination_url)||`#/game/${defaultGame.id}`;link.textContent=`${localizedContent(banner,"button_text")||t("Explore now")} ↗`;}
+    document.querySelectorAll("[data-banner]").forEach((button,buttonIndex)=>button.classList.toggle("active",buttonIndex===index));
+    const count=document.querySelector(".hero-count strong");if(count)count.textContent=String(index+1).padStart(2,"0");
+  };
+  hero?.querySelectorAll("[data-banner]").forEach(button=>button.addEventListener("click",()=>showBanner(Number(button.dataset.banner))));
+  hero?.addEventListener("mouseenter",()=>clearInterval(bannerRotationTimer));
+  hero?.addEventListener("mouseleave",()=>{bannerRotationTimer=setInterval(()=>showBanner(index+1),6500);});
+  bannerRotationTimer=setInterval(()=>showBanner(index+1),6500);
+}
+
+function renderNews(slug="") {
+  const items=slug?publicNews.filter(article=>article.slug===slug):publicNews;
+  if(slug) {
+    const article=items[0];
+    if(!article){app.innerHTML=`<section class="public-empty"><h1>${escapeHTML(t("Article not found."))}</h1><a href="#/news">${escapeHTML(t("Back to news"))}</a></section>`;return;}
+    app.innerHTML=`<article class="news-article"><a class="section-link" href="#/news">${escapeHTML(t("← All news"))}</a><div class="news-cover" style="background-image:${imageUrl(article.cover_url)}"></div><p class="eyebrow">GAMEEXORA / NEWS</p><h1>${escapeHTML(localizedContent(article,"title"))}</h1><p class="news-summary">${escapeHTML(localizedContent(article,"summary"))}</p><small>${dateLabel(article.published_at||article.created_at)}</small><div class="news-content">${escapeHTML(localizedContent(article,"content"))}</div>${renderAdSlot("news_after_article",publicSettings.advertising)}</article>`;
+    return;
+  }
+  const cards=items.map(article=>`<article class="news-card"><a href="#/news/${encodeURIComponent(article.slug)}"><div class="news-card-image" style="background-image:${imageUrl(article.cover_url)}"></div><div class="news-card-copy">${article.is_featured?`<span class="eyebrow">${escapeHTML(t("FEATURED"))}</span>`:""}<h2>${escapeHTML(localizedContent(article,"title"))}</h2><p>${escapeHTML(localizedContent(article,"summary"))}</p><small>${dateLabel(article.published_at||article.created_at)}</small></div></a></article>`);
+  const newsCards=cards.length>6?[...cards.slice(0,6).map((card,index)=>`${card}${index===5?renderAdSlot("news_inline",publicSettings.advertising):""}`),...cards.slice(6)].join(""):cards.join("");
+  app.innerHTML=`<section class="catalog-page"><header class="catalog-head"><span class="eyebrow">GAMEEXORA JOURNAL</span><h1>${escapeHTML(t("Gaming news"))}</h1></header><div class="news-grid">${newsCards||`<div class="empty-state">${escapeHTML(t("No published articles yet."))}</div>`}</div></section>`;
+}
+
+const aboutContent = {
+  tr: {
+    title: "Hakkımızda – GAMEEXORA",
+    heading: "Hakkımızda",
+    tagline: "GAMEEXORA – Oyun dünyasını keşfetmenin yeni adresi!",
+    intro: "GAMEEXORA, farklı platformlardaki oyunları bir araya getiren; oyun tutkunları için oluşturulmuş modern bir oyun keşif ve bilgi platformudur.",
+    purpose: "Amacımız, kullanıcıların sevdikleri oyunları kolayca bulabilecekleri, oyunlar hakkında ayrıntılı bilgi edinebilecekleri ve mevcut ücretsiz oyun fırsatlarını tek bir platformdan keşfedebilecekleri rahat ve erişilebilir bir ortam sunmaktır.",
+    gamesHeading: "Oyun dünyası tek bir adreste",
+    gamesIntro: "GAMEEXORA’da farklı kategoriler ve cihazlar için geniş bir oyun kataloğu sunulur:",
+    platforms: ["PC oyunları", "Android oyunları", "iOS oyunları", "PlayStation 1, 2, 3, 4 ve 5", "Xbox oyunları"],
+    gamesDescription: "Kullanıcılar oyunları kategoriye, platforma ve diğer özelliklere göre arayabilir; oyun açıklamalarını, görsellerini, videolarını ve ek bilgilerini inceleyebilir.",
+    freeHeading: "Ücretsiz oyun kaynakları",
+    freeIntro: "GAMEEXORA, kullanıcıların ücretsiz ve yasal olarak sunulan oyunları ve oyun kaynaklarını keşfetmelerine yardımcı olur.",
+    freeDetails: "İndirme bağlantıları yalnızca oyunla eşleşen ve resmî ya da dağıtım izni bulunduğu ayrıca doğrulanan kaynaklar için yayımlanır. Harici sitelerin içeriği ve şartları ilgili işletmecilerin sorumluluğundadır.",
+    missionHeading: "Misyonumuz",
+    missionIntro: "Misyonumuz, oyun tutkunlarının aradıkları oyunları daha kolay bulmalarını sağlamak, oyun dünyasındaki yenilikleri takip etmek ve farklı platformlardaki oyunları tek bir katalogda bir araya getirmektir.",
+    missionDetails: "GAMEEXORA, sürekli gelişen ve oyun topluluğunun ihtiyaçlarına göre güncellenen bir platform olmayı hedefler.",
+    slogan: "GAMEEXORA – Keşfet. Oyna. Keyfini çıkar."
+  },
+  en: {
+    title: "About Us – GAMEEXORA",
+    heading: "About Us",
+    tagline: "GAMEEXORA – A new destination for discovering the world of games!",
+    intro: "GAMEEXORA is a modern game discovery and information platform that brings together games from various platforms for gaming enthusiasts.",
+    purpose: "Our goal is to provide a convenient and accessible place where users can easily find the games they love, learn more about them, and discover available free gaming options—all in one platform.",
+    gamesHeading: "The world of games in one place",
+    gamesIntro: "GAMEEXORA features a broad catalog of games across different categories and devices:",
+    platforms: ["PC Games", "Android Games", "iOS Games", "PlayStation 1, 2, 3, 4, and 5", "Xbox Games"],
+    gamesDescription: "Users can search for games by category, platform, and other features, and explore game descriptions, images, videos, and additional information.",
+    freeHeading: "Free game sources",
+    freeIntro: "GAMEEXORA helps users discover games and game sources that are available for free and legally.",
+    freeDetails: "Download links are published only for sources confirmed to match the game and to be official or authorized for distribution. External website content and terms remain the responsibility of their operators.",
+    missionHeading: "Our mission",
+    missionIntro: "Our mission is to help gaming enthusiasts find the games they are looking for more easily, keep up with news from the gaming world, and bring games from different platforms together in one catalog.",
+    missionDetails: "GAMEEXORA aims to be a continuously evolving platform that adapts to the needs of the gaming community.",
+    slogan: "GAMEEXORA – Discover. Play. Enjoy."
+  },
+  ru: {
+    title: "О нас – GAMEEXORA",
+    heading: "О нас",
+    tagline: "GAMEEXORA — новое место для знакомства с миром игр!",
+    intro: "GAMEEXORA — это современная платформа для поиска игр и получения информации о них, объединяющая игры с разных платформ для любителей видеоигр.",
+    purpose: "Наша цель — создать удобную и доступную площадку, где пользователи смогут легко находить любимые игры, узнавать о них больше и открывать для себя доступные бесплатные игры в одном месте.",
+    gamesHeading: "Мир игр в одном месте",
+    gamesIntro: "В каталоге GAMEEXORA представлены игры для разных категорий и устройств:",
+    platforms: ["Игры для ПК", "Игры для Android", "Игры для iOS", "PlayStation 1, 2, 3, 4 и 5", "Игры для Xbox"],
+    gamesDescription: "Пользователи могут искать игры по категориям, платформам и другим характеристикам, а также знакомиться с описаниями, изображениями, видео и дополнительной информацией.",
+    freeHeading: "Источники бесплатных игр",
+    freeIntro: "GAMEEXORA помогает пользователям находить игры и игровые источники, которые доступны бесплатно и на законных основаниях.",
+    freeDetails: "Ссылки на загрузку публикуются только для источников, соответствие которых игре и официальное разрешение на распространение отдельно подтверждены. За содержание и условия внешних сайтов отвечают их операторы.",
+    missionHeading: "Наша миссия",
+    missionIntro: "Наша миссия — помогать любителям игр быстрее находить нужные игры, следить за новостями игрового мира и объединять игры с разных платформ в одном каталоге.",
+    missionDetails: "GAMEEXORA стремится стать постоянно развивающейся платформой, которая учитывает потребности игрового сообщества.",
+    slogan: "GAMEEXORA — Открывай. Играй. Наслаждайся."
+  },
+  az: {
+    title: "Haqqımızda – GAMEEXORA",
+    heading: "Haqqımızda",
+    tagline: "GAMEEXORA – Oyun dünyasını kəşf etməyin yeni ünvanı!",
+    intro: "GAMEEXORA müxtəlif platformalardakı oyunları bir araya gətirən, oyun həvəskarları üçün yaradılmış müasir oyun kəşf və məlumat platformasıdır.",
+    purpose: "Məqsədimiz istifadəçilərə sevdikləri oyunları asanlıqla tapmaq, oyunlar haqqında ətraflı məlumat əldə etmək və mövcud pulsuz oyun imkanlarını bir platformadan kəşf etmək üçün rahat və əlçatan mühit yaratmaqdır.",
+    gamesHeading: "Oyun dünyası bir ünvanda",
+    gamesIntro: "GAMEEXORA platformasında müxtəlif oyun kateqoriyaları və cihazlar üzrə geniş oyun kataloqu təqdim olunur:",
+    platforms: ["PC Games", "Android Games", "iOS Games", "PlayStation 1, 2, 3, 4 və 5", "Xbox Games"],
+    gamesDescription: "İstifadəçilər oyunları kateqoriyalara, platformalara və digər xüsusiyyətlərə görə axtara, oyun təsvirləri, şəkilləri, videoları və əlavə məlumatları ilə tanış ola bilərlər.",
+    freeHeading: "Pulsuz oyun mənbələri",
+    freeIntro: "GAMEEXORA istifadəçilərə pulsuz və qanuni şəkildə təqdim olunan oyunları və oyun mənbələrini kəşf etməyə kömək edir.",
+    freeDetails: "Yükləmə keçidləri yalnız oyunla uyğunluğu və rəsmi və ya yayım icazəsi olan mənbə olduğu ayrıca təsdiqlənmiş hallarda dərc edilir. Xarici saytların məzmunu və şərtləri həmin saytların operatorlarının məsuliyyətindədir.",
+    missionHeading: "Missiyamız",
+    missionIntro: "Missiyamız oyun həvəskarlarının axtardıqları oyunları daha rahat tapmasını təmin etmək, oyun dünyasındakı yenilikləri izləmək və fərqli platformalardakı oyunları vahid kataloqda toplamaqdır.",
+    missionDetails: "GAMEEXORA daim inkişaf edən və oyun icmasının ehtiyaclarına uyğun yenilənən platforma olmağı hədəfləyir.",
+    slogan: "GAMEEXORA – Discover. Play. Enjoy."
+  }
+};
+
+function renderAbout() {
+  const content = aboutContent[getLocale()];
+  document.title = content.title;
+  app.innerHTML = `<article class="about-page">
+    <header class="about-page-head">
+      <span class="eyebrow">GAMEEXORA / ${escapeHTML(content.heading)}</span>
+      <h1>${escapeHTML(content.heading)}</h1>
+      <p class="about-lead"><strong>${escapeHTML(content.tagline)}</strong></p>
+      <p>${escapeHTML(content.intro)}</p>
+      <p>${escapeHTML(content.purpose)}</p>
+    </header>
+    <section class="about-section">
+      <h2>${escapeHTML(content.gamesHeading)}</h2>
+      <div><p>${escapeHTML(content.gamesIntro)}</p><ul>${content.platforms.map(platform=>`<li>${escapeHTML(platform)}</li>`).join("")}</ul><p>${escapeHTML(content.gamesDescription)}</p></div>
+    </section>
+    <section class="about-section">
+      <h2>${escapeHTML(content.freeHeading)}</h2>
+      <div><p>${escapeHTML(content.freeIntro)}</p><p>${escapeHTML(content.freeDetails)}</p></div>
+    </section>
+    <section class="about-section">
+      <h2>${escapeHTML(content.missionHeading)}</h2>
+      <div><p>${escapeHTML(content.missionIntro)}</p><p>${escapeHTML(content.missionDetails)}</p></div>
+    </section>
+    <p class="about-slogan">${escapeHTML(content.slogan)}</p>
+  </article>`;
+}
+
+function renderPrivacyPolicy() {
+  const content = privacyPolicyContent[getLocale()];
+  document.title = content.title;
+  app.innerHTML = `<article class="legal-page">
+    <header class="legal-page-head">
+      <span class="eyebrow">GAMEEXORA / ${escapeHTML(content.heading)}</span>
+      <h1>${escapeHTML(content.heading)}</h1>
+      <p class="legal-updated">${escapeHTML(content.updated)}</p>
+      <p class="legal-intro">${escapeHTML(content.intro)}</p>
+    </header>
+    ${content.sections.map(item=>`<section class="legal-section"><h2>${escapeHTML(item.heading)}</h2><div>${item.blocks.map(block=>block.type==="list"?`<ul>${block.items.map(entry=>`<li>${escapeHTML(entry)}</li>`).join("")}</ul>`:`<p>${escapeHTML(block.text)}</p>`).join("")}</div></section>`).join("")}
+    <p class="legal-slogan">${escapeHTML(content.slogan)}</p>
+  </article>`;
+}
+
+function renderLegalPage(path) {
+  const key=path==="/terms"?"terms":path==="/cookies"?"cookies":"contact";
+  const content=legalPages[key][getLocale()];
+  const contactEmail=localizedValue(publicSettings["contact.email"]).trim();
+  const validEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail);
+  const contactBody=key==="contact"
+    ?`<section class="legal-section"><h2>${escapeHTML(content.emailLabel)}</h2><div>${validEmail?`<a href="mailto:${encodeURIComponent(contactEmail)}">${escapeHTML(contactEmail)}</a>`:`<p>${escapeHTML(content.missing)}</p>`}</div></section>`
+    :"";
+  const consentControl=key==="cookies"&&publicSettings.advertising?.cmpScriptUrl
+    ?`<button class="footer-consent-button" type="button" data-manage-ad-consent>${escapeHTML(t("Manage ad privacy"))}</button>`
+    :"";
+  document.title=content.title;
+  app.innerHTML=`<article class="legal-page"><header class="legal-page-head"><span class="eyebrow">GAMEEXORA / ${escapeHTML(content.heading)}</span><h1>${escapeHTML(content.heading)}</h1>${content.updated?`<p class="legal-updated">${escapeHTML(content.updated)}</p>`:""}<p class="legal-intro">${escapeHTML(content.intro)}</p></header>
+    ${content.sections?.map(([heading,text])=>`<section class="legal-section"><h2>${escapeHTML(heading)}</h2><div><p>${escapeHTML(text)}</p></div></section>`).join("")||""}
+    ${contactBody}${consentControl?`<section class="legal-section"><h2>${escapeHTML(t("Manage ad privacy"))}</h2><div>${consentControl}</div></section>`:""}</article>`;
+}
+
+function catalog() {
+  const categoryOptions=backendDataActive?publicCategories.map(category=>t(localizedContent(category,"name"))):[...new Set(games.map(game=>game.genre))];
+  const platformOptions=backendDataActive?publicPlatforms.map(platform=>t(localizedContent(platform,"name"))):["PC","PS5","XBOX","SWITCH"];
+  const releaseYears=[...new Set(games.map(game=>String(game.release_date||"").slice(0,4)).filter(year=>/^\d{4}$/.test(year)))].sort((a,b)=>b.localeCompare(a));
+  app.innerHTML = `<section class="catalog-page">
+    <header class="catalog-head"><span class="eyebrow">GAMEEXORA STORE</span><h1>${escapeHTML(t("All games"))}</h1></header>
+    <div class="catalog-toolbar">
+      <label class="catalog-search"><input id="catalogSearch" value="${escapeHTML(state.query)}" placeholder="${escapeHTML(t("Katalogda ara..."))}" /></label>
+      <select class="filter-select" id="genreFilter"><option value="all">${escapeHTML(t("All categories"))}</option>${categoryOptions.map(x=>`<option value="${escapeHTML(x)}" ${state.genre===x?"selected":""}>${escapeHTML(x)}</option>`).join("")}</select>
+      <select class="filter-select" id="platformFilter"><option value="all">${escapeHTML(t("All platforms"))}</option>${platformOptions.map(x=>`<option value="${escapeHTML(x)}" ${state.platform===x?"selected":""}>${escapeHTML(x)}</option>`).join("")}</select>
+      <select class="filter-select" id="releaseYearFilter"><option value="all">${escapeHTML(t("All years"))}</option>${releaseYears.map(year=>`<option value="${year}" ${state.releaseYear===year?"selected":""}>${year}</option>`).join("")}</select>
+      <select class="filter-select" id="priceTypeFilter"><option value="all">${escapeHTML(t("Any price"))}</option><option value="free" ${state.priceType==="free"?"selected":""}>${escapeHTML(t("Free"))}</option><option value="paid" ${state.priceType==="paid"?"selected":""}>${escapeHTML(t("Paid"))}</option></select>
+      <select class="filter-select" id="sortFilter" aria-label="${escapeHTML(t("Sort games"))}">
+        <option value="recent" ${state.sortBy==="recent"?"selected":""}>${escapeHTML(t("Recently added"))}</option>
+        <option value="release" ${state.sortBy==="release"?"selected":""}>${escapeHTML(t("Release date"))}</option>
+        <option value="popular" ${state.sortBy==="popular"?"selected":""}>${escapeHTML(t("Popularity"))}</option>
+        <option value="title" ${state.sortBy==="title"?"selected":""}>${escapeHTML(t("Name"))}</option>
+        <option value="price-low" ${state.sortBy==="price-low"?"selected":""}>${escapeHTML(t("Price: low to high"))}</option>
+        <option value="price-high" ${state.sortBy==="price-high"?"selected":""}>${escapeHTML(t("Price: high to low"))}</option>
+      </select>
+    </div>
+    <div class="catalog-grid"><div class="game-grid" id="catalogResults"></div></div>
+  </section>`;
+  bindCatalog();
+  renderCatalog();
+}
+
+function bindCatalog() {
+  document.querySelector("#catalogSearch").addEventListener("input", e => { state.query=e.target.value; renderCatalog(); });
+  document.querySelector("#genreFilter").addEventListener("change", e => { state.genre=e.target.value; renderCatalog(); });
+  document.querySelector("#platformFilter").addEventListener("change", e => { state.platform=e.target.value; renderCatalog(); });
+  document.querySelector("#releaseYearFilter").addEventListener("change", e => { state.releaseYear=e.target.value; renderCatalog(); });
+  document.querySelector("#priceTypeFilter").addEventListener("change", e => { state.priceType=e.target.value; renderCatalog(); });
+  document.querySelector("#sortFilter").addEventListener("change", e => { state.sortBy=e.target.value; renderCatalog(); });
+}
+
+function renderCatalog() {
+  let filtered = games.filter(g =>
+    (!state.query || matchesGameSearch(g,state.query)) &&
+    (state.genre==="all" || g.genre===state.genre || (g.genres||[]).includes(state.genre)) &&
+    (state.platform==="all" || g.platform.includes(state.platform)) &&
+    (state.releaseYear==="all" || String(g.release_date||"").startsWith(state.releaseYear)) &&
+    (state.priceType==="all" || (state.priceType==="free"?Number(g.price||0)===0:Number(g.price||0)>0))
+  );
+  const sorters={
+    recent:(a,b)=>new Date(b.created_at||0)-new Date(a.created_at||0),
+    release:(a,b)=>String(b.release_date||"").localeCompare(String(a.release_date||"")),
+    popular:(a,b)=>Number(b.view_count||0)-Number(a.view_count||0),
+    title:(a,b)=>String(a.title||"").localeCompare(String(b.title||""),getLocale()),
+    "price-low":(a,b)=>Number(a.price||0)-Number(b.price||0),
+    "price-high":(a,b)=>Number(b.price||0)-Number(a.price||0)
+  };
+  filtered.sort(sorters[state.sortBy]||sorters.recent);
+  const results=document.querySelector("#catalogResults");
+  if(!results)return;
+  const interval=Math.min(24,Math.max(4,Number(publicSettings.advertising?.catalogInterval)||8));
+  const existingAd=results._catalogAdSlot||results.querySelector('.ad-placement[data-ad-placement="catalog_inline"]');
+  if(existingAd)results._catalogAdSlot=existingAd;
+  const showAd=filtered.length>=interval||(Boolean(existingAd)&&filtered.length>0);
+  results.innerHTML=filtered.length?filtered.map((game,index)=>card(game,index)).join(""):`<div class="empty-state">${escapeHTML(t("Bu ölçütlerde oyun bulunamadı."))}</div>`;
+  if(showAd) {
+    const cards=results.querySelectorAll(".game-card");
+    const ad=existingAd||(()=> {
+      const wrapper=document.createElement("div");
+      wrapper.innerHTML=renderAdSlot("catalog_inline",publicSettings.advertising);
+      return wrapper.firstElementChild;
+    })();
+    if(ad&&cards.length) {
+      cards[Math.min(interval,cards.length)-1].insertAdjacentElement("afterend",ad);
+      results._catalogAdSlot=ad;
+      void activateAds(publicSettings.advertising);
+    }
+  }
+}
+
+function normalizeSearchText(value) {
+  return String(value??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase(getLocale());
+}
+
+function matchesGameSearch(game,query) {
+  const tokens=normalizeSearchText(query).trim().split(/\s+/).filter(Boolean);
+  if(!tokens.length)return true;
+  const searchable=normalizeSearchText([game.title,game.genre,...(game.genres||[]),game.platform,game.developer,game.publisher,game.release_date].filter(Boolean).join(" "));
+  return tokens.every(token=>searchable.includes(token));
+}
+
+function renderSearchSuggestions(query) {
+  const results=document.querySelector("#searchResults");
+  const input=document.querySelector("#globalSearch");
+  const term=query.trim();
+  if(!term) {
+    results.replaceChildren();
+    input.setAttribute("aria-expanded","false");
+    return;
+  }
+  const normalizedTerm=normalizeSearchText(term);
+  const matches=games.filter(game=>matchesGameSearch(game,term)).sort((a,b)=>{
+    const aStarts=normalizeSearchText(a.title).startsWith(normalizedTerm);
+    const bStarts=normalizeSearchText(b.title).startsWith(normalizedTerm);
+    return Number(bStarts)-Number(aStarts);
+  }).slice(0,8);
+  results.innerHTML=matches.length?matches.map(game=>{
+    const cover=externalUrl(game.cover);
+    const details=[...(game.genres||[]),game.platform].filter(Boolean).join(" · ");
+    return `<a class="search-result" href="#/game/${escapeHTML(encodeURIComponent(game.id))}">${cover?`<img src="${cover}" alt="" loading="lazy">`:'<span class="search-result-placeholder">GX</span>'}<span class="search-result-copy"><strong>${escapeHTML(game.title)}</strong><small>${escapeHTML(details)}</small></span><span class="search-result-arrow" aria-hidden="true">↗</span></a>`;
+  }).join(""):`<p class="search-empty">${escapeHTML(t("Axtarışa uyğun oyun tapılmadı."))}</p>`;
+  input.setAttribute("aria-expanded","true");
+}
+
+async function detail(id, isCurrentRoute) {
+  const game = games.find(g=>g.id===id);
+  if(!game){app.innerHTML=`<section class="public-empty"><h1>${escapeHTML(t("Game not found."))}</h1><a href="#/catalog">${escapeHTML(t("Back to games"))}</a></section>`;return;}
+  const requestId=++detailRequest;
+  let images=[],videos=[],downloads=[],reviews=[];
+  if(backendDataActive) {
+    const [imageResult,videoResult,downloadResult,reviewResult]=await Promise.all([
+      publicClient.from("game_images").select("*").eq("game_id",id).order("display_order"),
+      publicClient.from("game_videos").select("*").eq("game_id",id).order("display_order"),
+      publicClient.from("download_links").select("*,platforms(*)").eq("game_id",id).eq("status","active").eq("source_authorized",true).order("display_order"),
+      publicClient.from("reviews").select("*").eq("game_id",id).eq("status","published").order("created_at",{ascending:false}).limit(12)
+    ]);
+    if(downloadResult.error&&isMissingColumnError(downloadResult.error,"source_authorized")) {
+      console.warn("Authorized download sources remain hidden until the catalog authorization migration is applied.");
+      downloads=[];
+    } else if(downloadResult.error) {
+      showToast(`${t("Unable to load game details:")} ${downloadResult.error.message}`);
+      return;
+    }
+    const failure=[imageResult,videoResult,reviewResult].find(result=>result.error);
+    if(failure){showToast(`${t("Unable to load game details:")} ${failure.error.message}`);return;}
+    images=imageResult.data||[];videos=videoResult.data||[];downloads=downloadResult.data||[];reviews=reviewResult.data||[];
+  }
+  if(requestId!==detailRequest||!isCurrentRoute())return;
+  const galleryItems=[...images];
+  if(game.cover&&!galleryItems.some(image=>image.image_url===game.cover))galleryItems.unshift({image_url:game.cover,alt_text:`${game.title} cover`,is_cover:true});
+  const gallery=galleryItems.filter((image,index)=>externalUrl(image.image_url)&&galleryItems.findIndex(item=>item.image_url===image.image_url)===index);
+  const videoIds=videos.map(video=>({video,...parseYoutubeUrl(video.youtube_url)})).filter(item=>item.id);
+  const relatedGames=games.filter(item=>item.id!==game.id).map(item=>({
+    game:item,
+    score:(item.genres||[]).filter(genre=>(game.genres||[]).includes(genre)).length
+      +String(item.platform||"").split(" · ").filter(platform=>String(game.platform||"").split(" · ").includes(platform)).length
+  })).sort((a,b)=>b.score-a.score).slice(0,4).map(item=>item.game);
+  const requirements=game.system_requirements&&typeof game.system_requirements==="object"
+    ?Object.entries(game.system_requirements).filter(([,value])=>value).map(([key,value])=>`<div><b>${escapeHTML(key.replace(/[_-]/g," "))}</b><span>${escapeHTML(typeof value==="string"?value:JSON.stringify(value))}</span></div>`).join("")
+    :"";
+  const metadataRows=[
+    [t("Release date"),game.release_date?dateLabel(game.release_date):""],
+    [t("Developer"),game.developer],[t("Publisher"),game.publisher],[t("Age rating"),game.age_rating],
+    [t("Price category"),Number(game.price||0)===0?t("Free"):t("Paid")]
+  ].filter(([,value])=>value);
+  const showcaseItems=[
+    ...videoIds.map(({video,id:videoId})=>({type:"video",videoId,url:video.youtube_url,title:localizedContent(video,"title")||`${game.title} ${t("Gameplay")}`})),
+    ...gallery.map((image,index)=>({type:"image",url:image.image_url,alt:localizedContent(image,"alt_text")||`${game.title} ${t("Gallery image")} ${index+1}`,title:localizedContent(image,"alt_text")||game.title}))
+  ];
+  const renderShowcaseStage=(item,index)=>item.type==="video"
+    ?`<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(item.videoId)}" title="${escapeHTML(item.title)}" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>`
+    :`<button type="button" class="detail-showcase-image" data-showcase-open-image="${index}" aria-label="${escapeHTML(t("View image"))}: ${escapeHTML(item.alt)}"><img src="${externalUrl(item.url)}" alt="${escapeHTML(item.alt)}" decoding="async"></button>`;
+  app.innerHTML = `<section class="detail-page">
+    <nav class="breadcrumbs" aria-label="${escapeHTML(t("Breadcrumb"))}"><a href="#/">${escapeHTML(t("Home"))}</a><span>›</span><a href="#/catalog">${escapeHTML(t("All games"))}</a><span>›</span><span aria-current="page">${escapeHTML(game.title)}</span></nav>
+    <div class="detail-product-layout">
+      <div class="detail-product-media">${showcaseItems.length?`<div class="detail-showcase" role="region" aria-label="${escapeHTML(t("Gallery"))}">
+        <div class="detail-showcase-stage" data-showcase-stage>${renderShowcaseStage(showcaseItems[0],0)}${showcaseItems.length>1?`<button type="button" class="detail-showcase-arrow previous" data-showcase-prev aria-label="${escapeHTML(t("Önceki"))}">‹</button><button type="button" class="detail-showcase-arrow next" data-showcase-next aria-label="${escapeHTML(t("Sonraki"))}">›</button>`:""}</div>
+        <div class="detail-showcase-caption"><p data-showcase-title>${escapeHTML(showcaseItems[0].title)}</p><a data-showcase-youtube href="${showcaseItems[0].type==="video"?externalUrl(showcaseItems[0].url):"#"}" target="_blank" rel="noopener noreferrer" ${showcaseItems[0].type==="video"?"":"hidden"}>${escapeHTML(t("Watch on YouTube"))} ↗</a></div>
+        <div class="detail-showcase-strip"><button type="button" class="detail-showcase-strip-arrow" data-showcase-prev aria-label="${escapeHTML(t("Önceki"))}">‹</button><div class="detail-showcase-thumbnails" data-showcase-thumbnails>${showcaseItems.map((item,index)=>`<button type="button" class="detail-showcase-thumb${index===0?" active":""}" data-showcase-index="${index}" aria-pressed="${index===0}" aria-label="${escapeHTML(item.title)}"><img src="${item.type==="video"?`https://img.youtube.com/vi/${encodeURIComponent(item.videoId)}/hqdefault.jpg`:externalUrl(item.url)}" alt="" loading="lazy" decoding="async">${item.type==="video"?'<span class="detail-showcase-play" aria-hidden="true">▶</span>':""}</button>`).join("")}</div><button type="button" class="detail-showcase-strip-arrow" data-showcase-next aria-label="${escapeHTML(t("Sonraki"))}">›</button></div>
+      </div>`:`<div class="detail-showcase-empty">${escapeHTML(game.title)}</div>`}</div>
+      <aside class="detail-product-info"><span class="eyebrow">${escapeHTML((game.genres||[game.genre]).filter(Boolean).join(" · "))}${game.platform?` · ${escapeHTML(game.platform)}`:""}</span><h1>${escapeHTML(game.title)}</h1><p class="detail-description">${escapeHTML(game.description||"")}</p><div class="detail-product-tags">${(game.genres||[game.genre]).filter(Boolean).map(genre=>`<span>${escapeHTML(genre)}</span>`).join("")}${game.platform?`<span>${escapeHTML(game.platform)}</span>`:""}</div><button class="favorite-action${favoriteGameIds.has(game.id)?" is-favorite":""}" type="button" data-favorite-game="${escapeHTML(game.id)}" aria-pressed="${favoriteGameIds.has(game.id)}">${escapeHTML(favoriteGameIds.has(game.id)?t("Remove from favorites"):t("Add to favorites"))}</button>${downloads.length?"":renderAdSlot("detail_sidebar",publicSettings.advertising)}</aside>
+    </div>
+    <div class="detail-extra">
+      ${metadataRows.length||game.official_url?`<section class="detail-block"><h2>${escapeHTML(t("Game information"))}</h2><dl class="game-facts">${metadataRows.map(([label,value])=>`<div><dt>${escapeHTML(label)}</dt><dd>${escapeHTML(value)}</dd></div>`).join("")}${game.official_url?`<div><dt>${escapeHTML(t("Official website"))}</dt><dd><a href="${externalUrl(game.official_url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(t("Visit official website"))} ↗</a></dd></div>`:""}</dl></section>`:""}
+      ${requirements?`<section class="detail-block"><h2>${escapeHTML(t("System requirements"))}</h2><div class="game-requirements">${requirements}</div></section>`:""}
+      ${downloads.length?`<section class="detail-block"><h2>${escapeHTML(t("Download"))}</h2><div class="detail-downloads">${downloads.map(link=>`<a href="${externalUrl(link.destination_url)}" target="_blank" rel="noopener noreferrer"><span><b>${escapeHTML(localizedContent(link,"title"))}</b><small>${escapeHTML([localizedContent(link,"source_name"),localizedContent(link.platforms,"name"),link.file_size,link.version,link.language].filter(Boolean).join(" · "))} ${escapeHTML(t(" · External destination"))}</small></span><i>${escapeHTML(t("Download"))}</i></a>`).join("")}</div></section>`:""}
+      ${relatedGames.length?`<section class="detail-block"><h2>${escapeHTML(t("Related games"))}</h2><div class="game-grid related-game-grid">${relatedGames.map(card).join("")}</div></section>`:""}
+      <section class="detail-block"><h2>${escapeHTML(t("Player reviews"))}</h2>${reviews.length?`<div class="detail-reviews">${reviews.map(renderReview).join("")}</div>`:`<p class="detail-muted">${escapeHTML(t("No published reviews yet."))}</p>`}${reviewFormMarkup()}</section>
+      ${downloads.length? "":renderAdSlot("detail_after_content",publicSettings.advertising)}
+    </div>
+    <dialog class="gallery-lightbox" id="galleryLightbox" aria-label="${escapeHTML(t("Gallery"))}"><button type="button" class="gallery-lightbox-close" aria-label="${escapeHTML(t("Close image"))}">×</button><img alt=""><p></p></dialog>
+  </section>`;
+  const lightbox=document.querySelector("#galleryLightbox");
+  const showcaseStage=document.querySelector("[data-showcase-stage]");
+  const showcaseThumbnails=document.querySelector("[data-showcase-thumbnails]");
+  if(showcaseStage&&showcaseThumbnails) {
+    let activeIndex=0;
+    const updateShowcase=()=>{
+      const item=showcaseItems[activeIndex];
+      showcaseStage.querySelector("iframe")?.remove();
+      showcaseStage.querySelector(".detail-showcase-image")?.remove();
+      showcaseStage.insertAdjacentHTML("afterbegin",renderShowcaseStage(item,activeIndex));
+      document.querySelector("[data-showcase-title]").textContent=item.title;
+      const youtubeLink=document.querySelector("[data-showcase-youtube]");
+      youtubeLink.hidden=item.type!=="video";
+      youtubeLink.href=item.type==="video"?externalUrl(item.url):"#";
+      showcaseThumbnails.querySelectorAll("[data-showcase-index]").forEach((button,index)=>{
+        button.classList.toggle("active",index===activeIndex);
+        button.setAttribute("aria-pressed",String(index===activeIndex));
+      });
+    };
+    const moveShowcase=step=>{
+      activeIndex=(activeIndex+step+showcaseItems.length)%showcaseItems.length;
+      updateShowcase();
+      showcaseThumbnails.querySelector(`[data-showcase-index="${activeIndex}"]`)?.scrollIntoView({block:"nearest",inline:"center",behavior:"smooth"});
+    };
+    showcaseThumbnails.addEventListener("click",event=>{
+      const button=event.target.closest("[data-showcase-index]");
+      if(!button)return;
+      activeIndex=Number(button.dataset.showcaseIndex);
+      updateShowcase();
+    });
+    document.querySelectorAll("[data-showcase-prev]").forEach(button=>button.addEventListener("click",()=>moveShowcase(-1)));
+    document.querySelectorAll("[data-showcase-next]").forEach(button=>button.addEventListener("click",()=>moveShowcase(1)));
+    showcaseStage.addEventListener("click",event=>{
+      const button=event.target.closest("[data-showcase-open-image]");
+      if(!button)return;
+      const item=showcaseItems[Number(button.dataset.showcaseOpenImage)];
+      const image=lightbox.querySelector("img");
+      image.src=externalUrl(item.url);
+      image.alt=item.alt;
+      lightbox.querySelector("p").textContent=item.alt;
+      lightbox.showModal();
+    });
+  }
+  lightbox.querySelector(".gallery-lightbox-close").addEventListener("click",()=>lightbox.close());
+  lightbox.addEventListener("click",event=>{if(event.target===lightbox)lightbox.close();});
+  lightbox.addEventListener("close",()=>{lightbox.querySelector("img").removeAttribute("src");});
+  const reviewForm=document.querySelector("#reviewForm");
+  reviewForm?.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const form=event.currentTarget;
+    const button=form.querySelector('[type="submit"]');
+    button.disabled=true;
+    try {
+      if(!publicClient){showToast(t("Account services are not configured yet."));return;}
+      const {data:{user},error:userError}=await publicClient.auth.getUser();
+      if(userError){showToast(`${t("Unable to check your account:")} ${userError.message}`);return;}
+      if(!user){openAccountModal();showToast(t("Sign in before writing a review."));return;}
+      const reviewText=form.elements.review_text.value.trim();
+      if(reviewText.length<3||reviewText.length>2000){showToast(t("Review must be between 3 and 2000 characters."));return;}
+      const {error}=await publicClient.from("reviews").insert({
+        game_id:id,user_id:user.id,rating:Number(form.elements.rating.value),
+        review_text:reviewText,status:"pending"
+      });
+      if(error)throw error;
+      form.reset();
+      form.querySelector("[data-review-status]").textContent=t("Your review is posted after moderator approval.");
+      showToast(t("Review sent for moderation."));
+    } catch(error) {
+      showToast(`${t("Review submission failed:")} ${error.message}`);
+    } finally {
+      button.disabled=false;
+    }
+  });
+  document.querySelector("[data-review-sign-in]")?.addEventListener("click",openAccountModal);
+}
+
+function renderReview(review) {
+  const author=review.reviewer_name&&review.reviewer_name!=="Oyuncu"?review.reviewer_name:t("Player");
+  const authorAvatar=externalUrl(review.reviewer_avatar_url);
+  const reply=localizedContent(review,"admin_reply");
+  const replyAuthor=review.admin_reply_author_name&&review.admin_reply_author_name!=="Yönetici"?review.admin_reply_author_name:t("GAMEEXORA");
+  const replyAvatar=externalUrl(review.admin_reply_author_avatar_url);
+  return `<article>
+    <div class="detail-review-heading"><div class="detail-review-author">${authorAvatar?`<img class="detail-review-avatar" src="${authorAvatar}" alt="" loading="lazy">`:`<span class="detail-review-avatar">${escapeHTML(Array.from(author)[0]?.toLocaleUpperCase(getLocale())||"G")}</span>`}<span><b>${escapeHTML(author)}</b><small>${dateLabel(review.created_at)}</small></span></div><b class="detail-review-rating" aria-label="${escapeHTML(`${review.rating} / 5`)}">${"★".repeat(review.rating)}${"☆".repeat(5-review.rating)}</b><button data-report="${escapeHTML(review.id)}">${escapeHTML(t("Report review"))}</button></div>
+    <p>${escapeHTML(localizedContent(review,"review_text"))}</p>
+    ${reply?`<blockquote><div class="detail-review-author">${replyAvatar?`<img class="detail-review-avatar" src="${replyAvatar}" alt="" loading="lazy">`:`<span class="detail-review-avatar">${escapeHTML(Array.from(replyAuthor)[0]?.toLocaleUpperCase(getLocale())||"G")}</span>`}<b>${escapeHTML(replyAuthor)}</b></div><p>${escapeHTML(reply)}</p></blockquote>`:""}
+  </article>`;
+}
+
+function reviewFormMarkup() {
+  return `<form class="review-form" id="reviewForm">
+    <h3>${escapeHTML(t("Write a review"))}</h3>
+    <p data-review-status>${escapeHTML(t("Your review is posted after moderator approval."))}</p>
+    <fieldset class="review-rating"><legend>${escapeHTML(t("Rating"))}</legend><div>${[5,4,3,2,1].map(value=>`<label><input type="radio" name="rating" value="${value}" required><span aria-hidden="true">★</span><span class="visually-hidden">${escapeHTML(t("Rating"))} ${value} / 5</span></label>`).join("")}</div></fieldset>
+    <label class="review-text-label">${escapeHTML(t("Review text"))}<textarea name="review_text" minlength="3" maxlength="2000" required></textarea></label>
+    <div class="review-form-actions"><button type="submit" class="primary-button">${escapeHTML(t("Send review"))}</button><button type="button" class="review-sign-in" data-review-sign-in ${signedInUser?"hidden":""}>${escapeHTML(t("Sign in before reviewing"))}</button></div>
+  </form>`;
+}
+
+async function admin() {
+  app.innerHTML = `<section class="admin-loading"><span></span>${escapeHTML(t("Yönetim paneli yükleniyor..."))}</section>`;
+  const { initAdmin } = await import("./admin.js");
+  await initAdmin();
+}
+
+let routeRequest=0;
+async function route(trackView = true) {
+  const requestId=++routeRequest;
+  const isCurrentRoute=()=>requestId===routeRequest;
+  const requestedRoute=location.hash.slice(1)||location.pathname;
+  const hash=requestedRoute.replace(/\/+$/,"")||"/";
+  const [path, query] = hash.split("?");
+  if(path.startsWith("/admin")) {
+    if(!/^\/admin\/?$/.test(location.pathname)) {
+      location.replace("/");
+      return;
+    }
+    document.body.classList.add("admin-mode");
+    await admin();
+    if(!isCurrentRoute())return;
+    window.scrollTo({top:0,behavior:"instant"});
+    return;
+  }
+  document.body.classList.remove("admin-mode");
+  if(["/about","/privacy","/terms","/cookies","/contact"].includes(path)) {
+    if(hasSupabaseConfig()) {
+      try {
+        await loadAdvertisingSettings();
+      } catch(error) {
+        console.error("GAMEEXORA advertising preferences could not be loaded:",error);
+      }
+      if(!isCurrentRoute())return;
+    }
+    document.querySelectorAll(".desktop-nav a").forEach(a=>a.classList.remove("active"));
+    if(path==="/about") {
+      renderAbout();
+      document.querySelector('[data-nav="about"]')?.classList.add("active");
+    } else if(path==="/privacy") {
+      renderPrivacyPolicy();
+    } else {
+      renderLegalPage(path);
+    }
+    updatePageMetadata(path);
+    appendPublicFooter();
+    void activateAds(publicSettings.advertising);
+    window.scrollTo({top:0,behavior:"instant"});
+    return;
+  }
+  if(hasSupabaseConfig()) {
+    app.innerHTML=`<section class="admin-loading public-loading"><span></span>${escapeHTML(t("Loading GAMEEXORA…"))}</section>`;
+    try {
+      await loadPublicData();
+      if(!isCurrentRoute())return;
+      let viewedGameId=null;
+      if(path.startsWith("/game/")) {
+        try {
+          const identifier=decodeURIComponent(path.split("/")[2]||"");
+          viewedGameId=games.find(game=>game.id===identifier||game.slug===identifier)?.id||null;
+        } catch { viewedGameId=null; }
+      }
+      if(trackView)await trackPublicView(location.pathname+location.hash,path.startsWith("/game/")?viewedGameId:null);
+      if(!isCurrentRoute())return;
+    } catch(error) {
+      if(!isCurrentRoute())return;
+      console.error("GAMEEXORA content could not be loaded:",error);
+      app.innerHTML=`<section class="public-empty"><span class="eyebrow">${escapeHTML(t("CONNECTION ISSUE"))}</span><h1>${escapeHTML(t("We could not load the store."))}</h1><p>${escapeHTML(error.message)}</p><button class="primary-button" id="retryStore">${escapeHTML(t("Try again"))}</button></section>`;
+      document.querySelector("#retryStore")?.addEventListener("click",route);
+      return;
+    }
+  } else {
+    backendDataActive=false;
+    app.innerHTML=`<section class="public-empty"><span class="eyebrow">${escapeHTML(t("GAMEEXORA / SETUP REQUIRED"))}</span><h1>${escapeHTML(t("Connect the live catalogue."))}</h1><p>${escapeHTML(t("The public store is disabled until Supabase is configured. Add the project URL and public anon key to"))} <code>.env.local</code>, ${escapeHTML(t("apply"))} <code>supabase/schema.sql</code>, ${escapeHTML(t("then visit /admin to publish games. No demo records are shown as live content."))}</p></section>`;
+    return;
+  }
+  document.querySelectorAll(".desktop-nav a").forEach(a=>a.classList.remove("active"));
+  if (path === "/" || path === "") {
+    home();
+  } else if (path === "/catalog") {
+    if (query?.includes("type=collection")) state.genre="all";
+    if (query?.includes("price=free")) state.priceType="free";
+    catalog();
+    document.querySelector('[data-nav="catalog"]')?.classList.add("active");
+  } else if(path==="/news"||path.startsWith("/news/")) {
+    let slug="";
+    try{slug=path==="/news"?"":decodeURIComponent(path.split("/")[2]||"");}catch{slug="";}
+    renderNews(slug);
+    document.querySelector('[data-nav="news"]')?.classList.add("active");
+  } else if (path.startsWith("/game/")) {
+    let identifier="";
+    try{identifier=decodeURIComponent(path.split("/")[2]||"");}catch{identifier="";}
+    const game=games.find(item=>item.id===identifier||item.slug===identifier);
+    await detail(game?.id||identifier,isCurrentRoute);
+    if(!isCurrentRoute())return;
+  } else {
+    home();
+  }
+  updatePageMetadata(path);
+  if(backendDataActive) {
+    appendPublicFooter();
+    void activateAds(publicSettings.advertising);
+  }
+  window.scrollTo({top:0, behavior:"instant"});
+}
+
+function appendPublicFooter() {
+  const footer=document.createElement("footer");
+  footer.className="public-footer";
+  const siteName=typeof publicSettings["site.name"]==="string"?publicSettings["site.name"]:"GAMEEXORA";
+  const content=localizedValue(publicSettings["footer.content"]);
+  const copyright=localizedValue(publicSettings["footer.copyright"])||`© ${new Date().getFullYear()} ${siteName}`;
+  const social=Array.isArray(publicSettings["social.links"])?publicSettings["social.links"]:[];
+  const aboutLink=`<a href="#/about">${escapeHTML(t("Hakkımızda"))}</a>`;
+  const privacyLink=`<a href="#/privacy">${escapeHTML(t("Gizlilik Politikası"))}</a>`;
+  const termsLink=`<a href="#/terms">${escapeHTML(t("Terms of Service"))}</a>`;
+  const cookiesLink=`<a href="#/cookies">${escapeHTML(t("Cookie information"))}</a>`;
+  const contactLink=`<a href="#/contact">${escapeHTML(t("Contact"))}</a>`;
+  const consentLink=publicSettings.advertising?.cmpScriptUrl?`<button class="footer-consent-button" type="button" data-manage-ad-consent>${escapeHTML(t("Manage ad privacy"))}</button>`:"";
+  const links=social.filter(link=>link&&typeof link==="object"&&externalUrl(link.url)).map(link=>{
+    let label=localizedValue(link.label)||link.label;
+    if(!label){try{label=new URL(link.url).hostname;}catch{label="Social link";}}
+    return `<a href="${externalUrl(link.url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(label)} ↗</a>`;
+  }).join("");
+  footer.innerHTML=`${renderAdSlot("footer",publicSettings.advertising)}<div><a class="brand-name" href="#/">${escapeHTML(siteName)}</a><p>${escapeHTML(content)}</p></div><nav class="footer-links" aria-label="${escapeHTML(t("Site links"))}">${aboutLink}${privacyLink}${termsLink}${cookiesLink}${contactLink}${consentLink}${links}</nav><small>${escapeHTML(copyright)}</small>`;
+  app.append(footer);
+}
+
+async function reportReview(reviewId) {
+  if(!publicClient){showToast(t("Review reports require a connected account."));return;}
+  const {data:{user},error:userError}=await publicClient.auth.getUser();
+  if(userError||!user){accountModal.classList.add("open");accountModal.setAttribute("aria-hidden","false");showToast(t("Sign in before reporting a review."));return;}
+  const reason=window.prompt(t("Why are you reporting this review?"));
+  if(!reason?.trim())return;
+  const {error}=await publicClient.from("review_reports").insert({review_id:reviewId,reporter_id:user.id,reason:reason.trim()});
+  if(error){showToast(`${t("Report was not submitted:")} ${error.message}`);return;}
+  showToast(t("Thank you. The review was sent to moderation."));
+}
+
+function showToast(message) {
+  const toast=document.querySelector("#toast");
+  toast.textContent=message;
+  toast.classList.add("show");
+  clearTimeout(showToast.timer);
+  showToast.timer=setTimeout(()=>toast.classList.remove("show"),2200);
+}
+
+function isMissingColumnError(error,column) {
+  const message=String(error?.message||"").toLowerCase();
+  return (error?.code==="PGRST204"||error?.code==="42703")&&message.includes(column.toLowerCase());
+}
+
+function updatePageMetadata(path) {
+  const normalized=path.replace(/\/+$/,"")||"/";
+  const routeParts=normalized.split("/").filter(Boolean);
+  let requested=routeParts.at(-1)||"";
+  try{requested=decodeURIComponent(requested);}catch{requested="";}
+  const game=normalized.startsWith("/game/")?games.find(item=>item.id===requested||item.slug===requested):null;
+  const article=normalized.startsWith("/news/")?publicNews.find(item=>item.slug===requested):null;
+  const heading=app.querySelector("h1")?.textContent.trim();
+  const brand=localizedValue(publicSettings["site.name"])||"GAMEEXORA";
+  const pageTitle=game?.title||localizedContent(article,"title")||heading||localizedValue(publicSettings["seo.title"])||brand;
+  const description=game?.short_description||localizedContent(article,"summary")||localizedValue(publicSettings["seo.description"])||localizedValue(publicSettings["site.description"])||"";
+  const image=game?.cover||article?.cover_url||externalUrl(localizedValue(publicSettings["site.logo_url"]));
+  document.title=pageTitle===brand?pageTitle:`${pageTitle} | ${brand}`;
+  const setMeta=(name,content,attribute="name")=>{
+    let node=document.head.querySelector(`meta[${attribute}="${name}"]`);
+    if(!node){node=document.createElement("meta");node.setAttribute(attribute,name);document.head.append(node);}
+    node.content=String(content||"");
+  };
+  setMeta("description",description);
+  setMeta("og:title",document.title,"property");
+  setMeta("og:description",description,"property");
+  setMeta("og:type",article?"article":"website","property");
+  setMeta("og:image",image,"property");
+  setMeta("twitter:card",image?"summary_large_image":"summary");
+  setMeta("twitter:title",document.title);
+  setMeta("twitter:description",description);
+  if(image)setMeta("twitter:image",image);
+  else document.head.querySelector('meta[name="twitter:image"]')?.remove();
+  const verification=localizedValue(publicSettings["seo.google_site_verification"]).trim();
+  if(verification)setMeta("google-site-verification",verification);
+  else document.head.querySelector('meta[name="google-site-verification"]')?.remove();
+
+  const configuredBase=String(import.meta.env.VITE_SITE_URL||localizedValue(publicSettings["seo.site_url"])||"").trim();
+  let canonicalPath=normalized;
+  if(game)canonicalPath=`/game/${encodeURIComponent(game.slug)}`;
+  if(normalized.startsWith("/news/")&&article)canonicalPath=`/news/${encodeURIComponent(article.slug)}`;
+  if(configuredBase) {
+    try {
+      const base=new URL(configuredBase);
+      if(["http:","https:"].includes(base.protocol)) {
+        let canonical=document.head.querySelector('link[rel="canonical"]');
+        if(!canonical){canonical=document.createElement("link");canonical.rel="canonical";document.head.append(canonical);}
+        canonical.href=new URL(canonicalPath.replace(/^\/+/,""),`${base.origin}/`).href;
+        setMeta("og:url",canonical.href,"property");
+      }
+    } catch {
+      console.error("SEO site URL must be a valid absolute HTTP or HTTPS URL.");
+    }
+  } else {
+    document.head.querySelector('link[rel="canonical"]')?.remove();
+    document.head.querySelector('meta[property="og:url"]')?.remove();
+  }
+  const structuredData=game?{
+    "@context":"https://schema.org","@type":"VideoGame","name":game.title,"description":description,
+    "image":image||undefined,"url":document.head.querySelector('link[rel="canonical"]')?.href||undefined,
+    "genre":game.genres?.length?game.genres:undefined,"gamePlatform":game.platform?game.platform.split(" · "):undefined,
+    "datePublished":game.release_date||undefined,"publisher":game.publisher||undefined,"author":game.developer||undefined
+  }:article?{
+    "@context":"https://schema.org","@type":"NewsArticle","headline":article.title,"description":description,
+    "image":image||undefined,"datePublished":article.published_at||undefined,
+    "dateModified":article.updated_at||undefined,"url":document.head.querySelector('link[rel="canonical"]')?.href||undefined,
+    "publisher":{"@type":"Organization","name":brand}
+  }:{"@context":"https://schema.org","@type":"WebSite","name":brand,"description":description||undefined};
+  let script=document.head.querySelector("#pageStructuredData");
+  if(!script){script=document.createElement("script");script.id="pageStructuredData";script.type="application/ld+json";document.head.append(script);}
+  script.textContent=JSON.stringify(structuredData);
+}
+
+function syncReviewLoginAction() {
+  const button=document.querySelector("[data-review-sign-in]");
+  if(button)button.hidden=Boolean(signedInUser);
+}
+
+async function loadFavoriteIds() {
+  if(!publicClient||!signedInUser) {
+    favoriteGameIds=new Set();
+    updateFavoriteButtons();
+    return;
+  }
+  const {data,error}=await publicClient.from("user_favorites").select("game_id").eq("user_id",signedInUser.id);
+  if(error)throw error;
+  favoriteGameIds=new Set((data||[]).map(item=>item.game_id));
+  updateFavoriteButtons();
+}
+
+function updateFavoriteButtons() {
+  document.querySelectorAll("[data-favorite-game]").forEach(button=>{
+    const active=favoriteGameIds.has(button.dataset.favoriteGame);
+    button.classList.toggle("is-favorite",active);
+    button.setAttribute("aria-pressed",String(active));
+    if(button.classList.contains("favorite-toggle"))button.setAttribute("aria-label",t(active?"Remove from favorites":"Add to favorites"));
+    else button.textContent=t(active?"Remove from favorites":"Add to favorites");
+  });
+}
+
+async function toggleFavorite(gameId,button) {
+  if(!publicClient){showToast(t("Account services are not configured yet."));return;}
+  if(!signedInUser){openAccountModal();showToast(t("Sign in to save favorite games."));return;}
+  const wasFavorite=favoriteGameIds.has(gameId);
+  button.disabled=true;
+  try {
+    const result=wasFavorite
+      ?await publicClient.from("user_favorites").delete().eq("user_id",signedInUser.id).eq("game_id",gameId)
+      :await publicClient.from("user_favorites").insert({user_id:signedInUser.id,game_id:gameId});
+    if(result.error)throw result.error;
+    if(wasFavorite)favoriteGameIds.delete(gameId);else favoriteGameIds.add(gameId);
+    updateFavoriteButtons();
+    if(accountModal.classList.contains("open")&&signedInUser)await renderAccountPanel();
+  } catch(error) {
+    showToast(`${t("Favorite could not be updated:")} ${error.message}`);
+  } finally {
+    button.disabled=false;
+  }
+}
+
+document.addEventListener("click", e => {
+  const favorite=e.target.closest("[data-favorite-game]");
+  if(favorite) {
+    e.preventDefault();
+    void toggleFavorite(favorite.dataset.favoriteGame,favorite);
+  }
+  const report=e.target.closest("[data-report]");
+  if(report)reportReview(report.dataset.report);
+  if(e.target.closest("[data-manage-ad-consent]")) {
+    if(!openConsentPreferences(publicSettings.advertising))showToast(t("Consent preferences are available through the configured CMP."));
+  }
+});
+
+document.addEventListener("error",event=>{
+  if(event.target instanceof HTMLImageElement&&event.target.closest(".detail-gallery-item")) {
+    event.target.closest(".detail-gallery-item").hidden=true;
+    return;
+  }
+  if(event.target instanceof HTMLImageElement&&event.target.closest(".card-media")) {
+    event.target.removeAttribute("src");
+    event.target.alt=t("Game artwork unavailable");
+  }
+},true);
+
+const menu=document.querySelector("#mobileMenu");
+document.querySelector("#menuButton").addEventListener("click",()=>{ menu.classList.add("open"); menu.setAttribute("aria-hidden","false"); });
+document.querySelector("#closeMenu").addEventListener("click",()=>{ menu.classList.remove("open"); menu.setAttribute("aria-hidden","true"); });
+menu.querySelectorAll("a").forEach(a=>a.addEventListener("click",()=>menu.classList.remove("open")));
+
+const searchOverlay=document.querySelector("#searchOverlay");
+const globalSearch=document.querySelector("#globalSearch");
+const searchResults=document.querySelector("#searchResults");
+const closeSearch=()=>{
+  searchOverlay.classList.remove("open");
+  searchOverlay.setAttribute("aria-hidden","true");
+  globalSearch.setAttribute("aria-expanded","false");
+};
+document.querySelector("#searchButton").addEventListener("click",()=>{
+  searchOverlay.classList.add("open");
+  searchOverlay.setAttribute("aria-hidden","false");
+  setTimeout(()=>{globalSearch.focus();renderSearchSuggestions(globalSearch.value);},100);
+});
+document.querySelector("#closeSearch").addEventListener("click",closeSearch);
+globalSearch.addEventListener("input",()=>renderSearchSuggestions(globalSearch.value));
+globalSearch.addEventListener("keydown",event=>{if(event.key==="Escape")closeSearch();});
+searchResults.addEventListener("click",event=>{
+  if(event.target.closest(".search-result"))closeSearch();
+});
+document.querySelector("#searchForm").addEventListener("submit",e=>{ e.preventDefault(); state.query=globalSearch.value; location.hash="/catalog"; closeSearch(); });
+document.querySelectorAll("[data-search]").forEach(b=>b.addEventListener("click",()=>{ state.query=b.dataset.search; location.hash="/catalog"; closeSearch(); }));
+
+const accountModal=document.querySelector("#accountModal");
+document.querySelector("#accountButton").addEventListener("click",()=>{
+  openAccountModal();
+});
+function openAccountModal() {
+  const signedIn=Boolean(signedInUser);
+  document.querySelector("#authForm").hidden=signedIn;
+  document.querySelector("#authSwitch").hidden=signedIn;
+  document.querySelector("#accountProfile").hidden=!signedIn;
+  document.querySelector("#accountLogout").hidden=!signedIn;
+  document.querySelector("#authTitle").textContent=signedIn?`${t("Welcome back,")} ${signedInUser.email||"player"}.`:t("Dünyanıza bağlanın.");
+  accountModal.classList.add("open");accountModal.setAttribute("aria-hidden","false");
+  if(signedIn)void renderAccountPanel();
+}
+async function renderAccountPanel() {
+  if(!signedInUser||!publicClient)return;
+  const form=document.querySelector("#accountProfileForm");
+  const [profileResult,favoritesResult,reviewsResult]=await Promise.all([
+    publicClient.from("profiles").select("display_name,avatar_url").eq("id",signedInUser.id).single(),
+    publicClient.from("user_favorites").select("game_id,created_at").eq("user_id",signedInUser.id).order("created_at",{ascending:false}).limit(12),
+    publicClient.from("reviews").select("id,rating,status,created_at,review_text,games(title,slug)").eq("user_id",signedInUser.id).order("created_at",{ascending:false}).limit(8)
+  ]);
+  const error=profileResult.error||favoritesResult.error||reviewsResult.error;
+  if(error){showToast(`${t("Unable to load your profile:")} ${error.message}`);return;}
+  form.elements.display_name.value=profileResult.data.display_name||"";
+  form.elements.avatar_url.value=profileResult.data.avatar_url||"";
+  form.elements.avatar_file.value="";
+  const favoriteGames=(favoritesResult.data||[]).map(item=>games.find(game=>game.id===item.game_id)).filter(Boolean);
+  document.querySelector("#accountFavorites").innerHTML=favoriteGames.length?favoriteGames.map(game=>`<div class="account-list-item"><a href="#/game/${escapeHTML(game.id)}">${escapeHTML(game.title)}</a><button type="button" data-favorite-game="${escapeHTML(game.id)}" aria-pressed="true">${escapeHTML(t("Remove from favorites"))}</button></div>`).join(""):`<p>${escapeHTML(t("No favorite games yet."))} <a href="#/catalog">${escapeHTML(t("Explore games"))}</a></p>`;
+  document.querySelector("#accountActivity").innerHTML=reviewsResult.data?.length?reviewsResult.data.map(review=>`<div class="account-list-item"><span>${escapeHTML(review.games?.title||t("Game"))} · ${escapeHTML(`${review.rating}/5`)} · ${escapeHTML(t(review.status))}</span><small>${escapeHTML(dateLabel(review.created_at))}</small></div>`).join(""):`<p>${escapeHTML(t("No activity yet."))}</p>`;
+}
+document.querySelectorAll("[data-close-modal]").forEach(b=>b.addEventListener("click",()=>{ accountModal.classList.remove("open"); accountModal.setAttribute("aria-hidden","true"); }));
+document.querySelector("#accountLogout").addEventListener("click",async()=>{
+  if(!publicClient)return;
+  const {error}=await publicClient.auth.signOut();
+  if(error){showToast(`${t("Unable to sign out:")} ${error.message}`);return;}
+  accountModal.classList.remove("open");accountModal.setAttribute("aria-hidden","true");  showToast(t("Signed out."));
+});
+let isLogin=true;
+document.querySelector("#authSwitch").addEventListener("click",()=>{ isLogin=!isLogin; document.querySelector("#authTitle").textContent=isLogin?t("Dünyanıza bağlanın."):t("Hesabınızı oluşturun."); document.querySelector("#authForm button").textContent=isLogin?t("Giriş yap"):t("Üye ol"); document.querySelector("#authSwitch").textContent=isLogin?t("Hesabınız yok mu? Üye olun"):t("Zaten hesabınız var mı? Giriş yapın"); });
+document.querySelector("#authForm").addEventListener("submit",async e=>{
+  e.preventDefault();
+  if(!publicClient){showToast(t("Account services are not configured yet."));return;}
+  const form=e.currentTarget;
+  const email=form.querySelector('input[type="email"]').value.trim();
+  const password=form.querySelector('input[type="password"]').value;
+  if(password.length<8){showToast(t("Use a password with at least 8 characters."));return;}
+  const button=form.querySelector('[type="submit"]');
+  button.disabled=true;
+  try {
+    const result=isLogin
+      ?await publicClient.auth.signInWithPassword({email,password})
+      :await publicClient.auth.signUp({email,password});
+    if(result.error)throw result.error;
+    if(!isLogin&&!result.data.session){showToast(t("Check your email to confirm your new account."));}
+    else {document.querySelector("#accountButton").textContent="Profil";showToast(t(isLogin?"Signed in successfully.":"Account created."));}
+    accountModal.classList.remove("open");accountModal.setAttribute("aria-hidden","true");
+  } catch(error){showToast(error.message||t("Account request failed."));}
+  finally{button.disabled=false;}
+});
+document.querySelector("#accountProfileForm").addEventListener("submit",async event=>{
+  event.preventDefault();
+  if(!publicClient||!signedInUser)return;
+  const form=event.currentTarget,button=form.querySelector('[type="submit"]');
+  const displayName=form.elements.display_name.value.trim();
+  let avatarUrl=form.elements.avatar_url.value.trim();
+  const file=form.elements.avatar_file.files?.[0];
+  if(!displayName||displayName.length>60){showToast(t("Display name must be between 1 and 60 characters."));return;}
+  if(avatarUrl) {
+    try {const url=new URL(avatarUrl);if(!["http:","https:"].includes(url.protocol))throw new Error();}
+    catch {showToast(t("Profile photo URL must use HTTP or HTTPS."));return;}
+  }
+  if(file&&(!["image/jpeg","image/png","image/webp","image/avif"].includes(file.type)||file.size>10*1024*1024)){
+    showToast(t("Choose a supported image under 10 MB."));return;
+  }
+  button.disabled=true;
+  try {
+    if(file) {
+      const optimizedFile=await optimizeImageFile(file);
+      const extension=optimizedFile.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g,"")||"img";
+      const path=`avatars/${signedInUser.id}/${crypto.randomUUID()}.${extension}`;
+      const {error:uploadError}=await publicClient.storage.from("game-assets").upload(path,optimizedFile,{cacheControl:"31536000",upsert:false,contentType:optimizedFile.type});
+      if(uploadError)throw uploadError;
+      avatarUrl=publicClient.storage.from("game-assets").getPublicUrl(path).data.publicUrl;
+    }
+    const {error}=await publicClient.rpc("update_my_profile",{profile_display_name:displayName,profile_avatar_url:avatarUrl});
+    if(error)throw error;
+    showToast(t("Profile updated."));
+    await renderAccountPanel();
+  } catch(error) {
+    showToast(`${t("Profile update failed:")} ${error.message}`);
+  } finally {
+    button.disabled=false;
+  }
+});
+
+window.addEventListener("hashchange",route);
+initializeI18n();
+document.addEventListener("localechange",()=>{
+  if(!document.body.classList.contains("admin-mode")) {
+    state.genre="all";
+    state.platform="all";
+    route(false);
+  }
+});
+route();

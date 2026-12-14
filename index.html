@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b0c0f" />
+    <meta name="description" content="Oyunları, platformaları və oyun xəbərlərini GAMEEXORA-da kəşf edin." />
+    <title>GAMEEXORA — Oyunlar, seçilmiş dünyalar</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Oswald:wght@500;600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="noise" aria-hidden="true"></div>
+    <header class="topbar">
+      <button class="icon-button menu-button" id="menuButton" aria-label="Menüyü aç">
+        <span></span><span></span>
+      </button>
+      <a class="brand" href="#/" aria-label="GAMEEXORA ana sayfa">
+        <span class="brand-mark">GX</span>
+        <span class="brand-name">GAMEEXORA</span>
+      </a>
+      <nav class="desktop-nav" aria-label="Ana navigasyon">
+        <a href="#/" data-nav="home">Keşfet</a>
+        <a href="#/catalog" data-nav="catalog">Mağaza</a>
+        <a href="#/news" data-nav="news">Haberler</a>
+        <a href="#/catalog?type=collection" data-nav="collections">Koleksiyonlar</a>
+        <a href="#/about" data-nav="about">Hakkımızda</a>
+      </nav>
+      <div class="header-actions">
+      <label class="locale-control">
+        <span class="visually-hidden">Dil</span>
+        <div id="localePicker"></div>
+      </label>
+        <button class="icon-button search-button" id="searchButton" aria-label="Arama">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 5 5"/></svg>
+        </button>
+        <button class="text-button" id="accountButton">Giriş yap</button>
+      </div>
+    </header>
+
+    <aside class="mobile-menu" id="mobileMenu" aria-hidden="true">
+      <div class="mobile-menu-head">
+        <span>Menü</span>
+        <button class="icon-button" id="closeMenu" aria-label="Menüyü kapat">×</button>
+      </div>
+      <nav>
+        <a href="#/">Keşfet <span>01</span></a>
+        <a href="#/catalog">Mağaza <span>02</span></a>
+        <a href="#/news">Haberler <span>03</span></a>
+        <a href="#/catalog?type=collection">Koleksiyonlar <span>04</span></a>
+        <a href="#/about">Hakkımızda <span>05</span></a>
+        <a href="#/privacy">Gizlilik Politikası <span>06</span></a>
+        <a href="#/terms">Kullanım Koşulları <span>07</span></a>
+        <a href="#/cookies">Çerez Bilgileri <span>08</span></a>
+        <a href="#/contact">İletişim <span>09</span></a>
+      </nav>
+    </aside>
+
+    <main id="app"></main>
+
+    <div class="search-overlay" id="searchOverlay" aria-hidden="true">
+      <div class="search-shell">
+        <div class="search-head">
+          <span>Oyunda ara</span>
+          <button class="icon-button" id="closeSearch" aria-label="Aramayı kapat">×</button>
+        </div>
+        <form id="searchForm">
+          <input id="globalSearch" type="search" placeholder="Oyun, tür veya platform..." autocomplete="off" aria-controls="searchResults" aria-expanded="false" aria-autocomplete="list" />
+          <button type="submit">Ara</button>
+        </form>
+        <div class="search-results" id="searchResults" aria-live="polite"></div>
+        <div class="quick-searches">
+          <span>Popüler</span>
+          <button data-search="Cyberpunk">Cyberpunk</button>
+          <button data-search="Aksiyon">Aksiyon</button>
+          <button data-search="PC">PC</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal" id="accountModal" aria-hidden="true">
+      <div class="modal-backdrop" data-close-modal></div>
+      <div class="account-panel">
+        <button class="icon-button modal-close" data-close-modal aria-label="Kapat">×</button>
+        <span class="eyebrow">OYUNCU PROFİLİ</span>
+        <h2 id="authTitle">Dünyanıza bağlanın.</h2>
+        <form id="authForm">
+          <label>e-posta
+            <input type="email" required placeholder="player@gameexora.com" autocomplete="username" />
+          </label>
+          <label>şifre
+            <input type="password" required minlength="8" placeholder="••••••••" autocomplete="current-password" />
+          </label>
+          <button class="primary-button" type="submit">Giriş yap</button>
+        </form>
+        <button class="auth-switch" id="authSwitch">Hesabınız yok mu? Üye olun</button>
+        <section id="accountProfile" hidden>
+          <form id="accountProfileForm">
+            <label>Görünen ad<input name="display_name" maxlength="60" required /></label>
+            <label>Profil şəkli URL-si<input name="avatar_url" type="url" maxlength="2048" placeholder="https://..." /></label>
+            <label>Şəkil yüklə<input name="avatar_file" type="file" accept="image/jpeg,image/png,image/webp,image/avif" /><small>JPEG, PNG, WebP və ya AVIF · 10 MB-dək</small></label>
+            <button class="primary-button" type="submit">Profili yadda saxla</button>
+          </form>
+          <h3>Favorit oyunlar</h3>
+          <div id="accountFavorites" class="account-list"></div>
+          <h3>Son fəaliyyət</h3>
+          <div id="accountActivity" class="account-list"></div>
+        </section>
+        <button class="auth-switch" id="accountLogout" hidden>Oturumu kapat</button>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
