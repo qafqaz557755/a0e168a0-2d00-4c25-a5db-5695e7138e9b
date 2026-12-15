@@ -62,6 +62,94 @@ body[data-theme="light"] .public-footer p,body[data-theme="light"] .public-foote
 body[data-theme="light"] .about-page p,body[data-theme="light"] .legal-page p,body[data-theme="light"] .legal-page li { color:#414540; }
 body[data-theme="light"] .about-page-head .about-lead,body[data-theme="light"] .legal-intro { color:#101115!important; }
 body[data-theme="light"] .about-section ul { color:#101115; }
+body[data-theme="light"] .detail-page,
+body[data-theme="light"] .detail-extra,
+body[data-theme="light"] .profile-page,
+body[data-theme="light"] .profile-layout {
+  background:#f1f0eb;
+  color:#101115;
+}
+body[data-theme="light"] .breadcrumbs,
+body[data-theme="light"] .detail-description,
+body[data-theme="light"] .detail-showcase-caption,
+body[data-theme="light"] .detail-muted,
+body[data-theme="light"] .profile-panel p,
+body[data-theme="light"] .profile-panel>small,
+body[data-theme="light"] .profile-stats span,
+body[data-theme="light"] .profile-review-list small {
+  color:#4c504a;
+}
+body[data-theme="light"] .detail-product-info h1,
+body[data-theme="light"] .detail-block h2,
+body[data-theme="light"] .profile-panel h2,
+body[data-theme="light"] .profile-stats strong,
+body[data-theme="light"] .profile-review-list article>div,
+body[data-theme="light"] .detail-downloads a b,
+body[data-theme="light"] .detail-review-author b {
+  color:#101115;
+}
+body[data-theme="light"] .detail-product-tags span,
+body[data-theme="light"] .game-feature-list li,
+body[data-theme="light"] .game-facts>div,
+body[data-theme="light"] .game-requirements>div,
+body[data-theme="light"] .detail-downloads a,
+body[data-theme="light"] .detail-reviews article,
+body[data-theme="light"] .review-form,
+body[data-theme="light"] .profile-panel,
+body[data-theme="light"] .profile-review-list article,
+body[data-theme="light"] .profile-stats article {
+  background:#fff;
+  border-color:#d1d3cc;
+  color:#101115;
+  box-shadow:0 8px 24px rgba(25,27,24,.06);
+}
+body[data-theme="light"] .game-facts dt,
+body[data-theme="light"] .game-requirements b,
+body[data-theme="light"] .game-facts dd,
+body[data-theme="light"] .game-requirements span,
+body[data-theme="light"] .detail-downloads a small,
+body[data-theme="light"] .detail-review-author small,
+body[data-theme="light"] .detail-reviews article>p,
+body[data-theme="light"] .detail-reviews blockquote>p,
+body[data-theme="light"] .review-form>p,
+body[data-theme="light"] .review-sign-in,
+body[data-theme="light"] .profile-review-list p {
+  color:#565b54;
+}
+body[data-theme="light"] .favorite-action,
+body[data-theme="light"] .share-action,
+body[data-theme="light"] .detail-showcase-strip-arrow,
+body[data-theme="light"] .profile-edit-button,
+body[data-theme="light"] .profile-share-button {
+  background:#fff;
+  border-color:#c8cac3;
+  color:#1d211d;
+}
+body[data-theme="light"] .favorite-action:hover,
+body[data-theme="light"] .share-action:hover,
+body[data-theme="light"] .detail-showcase-strip-arrow:hover {
+  border-color:#6e4bd1;
+  color:#4f31ae;
+}
+body[data-theme="light"] .detail-showcase-caption a,
+body[data-theme="light"] .profile-panel>a,
+body[data-theme="light"] .profile-panel-heading>a {
+  color:#5b36c7;
+}
+body[data-theme="light"] .detail-reviews blockquote { background:#f1f0eb;border-left-color:#6e4bd1; }
+body[data-theme="light"] .profile-tags span { background:#f1edff;border-color:#c9bcf3;color:#3e2d78; }
+body[data-theme="light"] .profile-editor input,
+body[data-theme="light"] .profile-editor textarea {
+  background:#fff;
+  border-color:#c8cac3;
+  color:#101115;
+  -webkit-text-fill-color:#101115;
+}
+body[data-theme="light"] .profile-editor label,
+body[data-theme="light"] .profile-panel-heading h2,
+body[data-theme="light"] .profile-identity h1 {
+  color:#101115;
+}
 
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
