@@ -6,7 +6,7 @@ export const privacyPolicyContent = {
   tr: {
     title: "Gizlilik Politikası – GAMEEXORA",
     heading: "Gizlilik Politikası",
-    updated: "Son güncelleme: 13 Aralık 2026",
+    updated: "Son güncelleme: 15 Aralık 2026",
     intro: "GAMEEXORA kullanıcılarının gizliliğine saygı duyar. Bu Gizlilik Politikası, web sitemizi kullanırken hangi bilgilerin toplanabileceğini, nasıl kullanıldığını ve nasıl korunduğunu açıklar.",
     sections: [
       section("1. Toplanan bilgiler",
@@ -88,6 +88,9 @@ export const privacyPolicyContent = {
       section("11. Reklamlar ve üçüncü taraf teknolojileri",
         paragraph("AdSense etkinleştirildiğinde Google, reklam sunmak, ölçmek ve kötüye kullanımı önlemek için çerezler veya benzer teknolojiler kullanabilir ve IP adresi, cihaz ve tarayıcı bilgileri gibi teknik verileri işleyebilir. Google ve yapılandırılmış onay yönetimi platformu, kendi gizlilik bildirimleri ve geçerli kurallar kapsamında veri işleyebilir."),
         paragraph("Kişiselleştirilmiş reklamlar yalnızca gerekli onay sinyalleri geçerli Google sertifikalı CMP üzerinden iletildiğinde sunulabilir. Kullanıcılar site altındaki reklam gizliliği ayarları bağlantısından tercihlerini yönetebilir. Reklamlar, AdSense ve site yapılandırması tamamlanmadıkça yüklenmez.")
+      ),
+      section("12. Canlı destek",
+        paragraph("Canlı destek hizmeti Tawk.to tarafından sağlanır. Sohbeti kullanırken paylaştığınız mesajlar ve iletişim bilgileri ile hizmetin çalışması için gerekli teknik veriler Tawk.to tarafından kendi gizlilik ve çerez bildirimlerine uygun olarak işlenebilir.")
       )
     ],
     slogan: "GAMEEXORA – Gizliliğiniz bizim için önemli."
@@ -95,7 +98,7 @@ export const privacyPolicyContent = {
   en: {
     title: "Privacy Policy – GAMEEXORA",
     heading: "Privacy Policy",
-    updated: "Last updated: December 13, 2026",
+    updated: "Last updated: December 15, 2026",
     intro: "GAMEEXORA respects its users' privacy. This Privacy Policy explains what information may be collected when you use our website, how it is used, and how it is protected.",
     sections: [
       section("1. Information we may collect",
@@ -177,6 +180,9 @@ export const privacyPolicyContent = {
       section("11. Advertising and third-party technologies",
         paragraph("When AdSense is enabled, Google may use cookies or similar technologies to serve and measure ads and prevent abuse, and may process technical data such as IP address, device, and browser information. Google and the configured consent management platform may process data under their own privacy notices and applicable rules."),
         paragraph("Personalized advertising may be served only when the required consent signals are provided through a Google-certified CMP. The CMP stores consent choices and lets users revisit or withdraw them through the advertising privacy settings link in the site footer. Advertising scripts are not loaded unless the AdSense and site configuration is complete.")
+      ),
+      section("12. Live chat",
+        paragraph("The live chat service is provided by Tawk.to. Messages and contact details you submit through chat, along with technical data needed to operate the service, may be processed by Tawk.to under its own privacy and cookie notices.")
       )
     ],
     slogan: "GAMEEXORA – Your Privacy Matters."
@@ -184,7 +190,7 @@ export const privacyPolicyContent = {
   ru: {
     title: "Политика конфиденциальности – GAMEEXORA",
     heading: "Политика конфиденциальности",
-    updated: "Последнее обновление: 13 декабря 2026 года",
+    updated: "Последнее обновление: 15 декабря 2026 года",
     intro: "GAMEEXORA уважает право пользователей на конфиденциальность. В этой Политике конфиденциальности объясняется, какие данные могут собираться при использовании нашего сайта, как они используются и как защищаются.",
     sections: [
       section("1. Собираемые данные",
@@ -266,6 +272,9 @@ export const privacyPolicyContent = {
       section("11. Реклама и технологии третьих сторон",
         paragraph("Когда AdSense включён, Google может использовать файлы cookie или аналогичные технологии для показа и измерения рекламы и предотвращения злоупотреблений, а также обрабатывать технические данные, например IP-адрес, сведения об устройстве и браузере. Google и настроенная платформа управления согласием могут обрабатывать данные согласно собственным уведомлениям о конфиденциальности и применимым правилам."),
         paragraph("Персонализированная реклама может показываться только при передаче необходимых сигналов согласия через CMP, сертифицированную Google. CMP сохраняет выбор пользователей и позволяет повторно открыть настройки или отозвать согласие по ссылке конфиденциальности рекламы внизу сайта. Рекламные скрипты не загружаются, пока настройки AdSense и сайта не завершены.")
+      ),
+      section("12. Онлайн-чат",
+        paragraph("Сервис онлайн-чата предоставляется Tawk.to. Сообщения и контактные данные, которые вы отправляете через чат, а также технические данные, необходимые для работы сервиса, могут обрабатываться Tawk.to согласно собственным уведомлениям о конфиденциальности и файлах cookie.")
       )
     ],
     slogan: "GAMEEXORA — Ваша конфиденциальность важна для нас."
@@ -273,7 +282,7 @@ export const privacyPolicyContent = {
   az: {
     title: "Məxfilik Siyasəti – GAMEEXORA",
     heading: "Məxfilik Siyasəti",
-    updated: "Son yenilənmə: 13 dekabr 2026",
+    updated: "Son yenilənmə: 15 dekabr 2026",
     intro: "GAMEEXORA istifadəçilərinin məxfiliyinə hörmət edir. Bu Məxfilik Siyasəti veb-saytımızdan istifadə zamanı hansı məlumatların toplana biləcəyini, necə istifadə edildiyini və necə qorunduğunu izah edir.",
     sections: [
       section("1. Toplanan məlumatlar",
@@ -355,6 +364,9 @@ export const privacyPolicyContent = {
       section("11. Reklamlar və üçüncü tərəf texnologiyaları",
         paragraph("AdSense aktiv olduqda Google reklamları göstərmək və ölçmək, eləcə də sui-istifadənin qarşısını almaq üçün kukilərdən və ya oxşar texnologiyalardan istifadə edə və IP ünvanı, cihaz və brauzer məlumatları kimi texniki məlumatları emal edə bilər. Google və konfiqurasiya edilmiş razılıq idarəetmə platforması məlumatları öz məxfilik bildirişlərinə və tətbiq olunan qaydalara uyğun emal edə bilər."),
         paragraph("Fərdiləşdirilmiş reklam yalnız tələb olunan razılıq siqnalları Google tərəfindən sertifikatlaşdırılmış CMP vasitəsilə ötürüldükdə göstərilə bilər. CMP razılıq seçimlərini saxlayır; istifadəçilər saytın aşağı hissəsindəki reklam məxfiliyi ayarları keçidindən seçimləri yenidən aça və ya razılığı geri götürə bilərlər. AdSense və sayt konfiqurasiyası tamamlanmadıqda reklam skriptləri yüklənmir.")
+      ),
+      section("12. Canlı çat",
+        paragraph("Canlı çat xidməti Tawk.to tərəfindən təqdim edilir. Çatda göndərdiyiniz mesajlar və əlaqə məlumatları, həmçinin xidmətin işləməsi üçün lazım olan texniki məlumatlar Tawk.to-nun öz məxfilik və kuki bildirişlərinə uyğun emal oluna bilər.")
       )
     ],
     slogan: "GAMEEXORA – Məxfiliyiniz bizim üçün önəmlidir."

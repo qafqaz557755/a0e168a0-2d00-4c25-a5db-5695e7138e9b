@@ -47,38 +47,38 @@ export const legalPages = {
   },
   cookies: {
     tr: {
-      title: "Çerez Bilgileri – GAMEEXORA", heading: "Çerezler ve Tercihler", updated: "Son güncelleme: 14 Aralık 2026",
+      title: "Çerez Bilgileri – GAMEEXORA", heading: "Çerezler ve Tercihler", updated: "Son güncelleme: 15 Aralık 2026",
       intro: "GAMEEXORA, sitenin çalışması ve kullanıcı tercihleri için gerekli tarayıcı depolamasını kullanabilir. Reklam teknolojileri yalnızca yapılandırılmış onay mekanizması gerekli sinyalleri ilettikten sonra etkinleştirilir.",
       sections: [
         ["Gerekli depolama", "Oturum açma, güvenlik ve dil tercihi gibi talep edilen özellikleri çalıştırmak için gerekli depolama kullanılabilir."],
-        ["Reklam ve üçüncü taraf teknolojileri", "Reklamlar etkinleştirilirse Google ve onay yönetimi platformu, kendi teknolojileri kapsamında tanımlayıcılar veya benzer veriler kullanabilir. Kişiselleştirilmiş reklamlar gerekli onay olmadan etkinleştirilmez."],
+        ["Reklam, canlı sohbet ve üçüncü taraf teknolojileri", "Reklamlar etkinleştirilirse Google ve onay yönetimi platformu kendi teknolojileri kapsamında tanımlayıcılar veya benzer veriler kullanabilir. Kişiselleştirilmiş reklamlar gerekli onay olmadan etkinleştirilmez. Tawk.to canlı sohbet hizmeti, sohbette paylaştığınız bilgileri ve hizmetin çalışması için gerekli teknik verileri işleyebilir."],
         ["Tercihleri yönetme", "Yapılandırılmış bir CMP varsa site altındaki reklam gizliliği bağlantısından tercihlerinizi açabilirsiniz. CMP yapılandırılmamışsa reklamlar yüklenmez. Tarayıcı ayarları üzerinden depolamayı silebilir veya engelleyebilirsiniz; bu, oturum gibi bazı özellikleri etkileyebilir."]
       ]
     },
     en: {
-      title: "Cookie Information – GAMEEXORA", heading: "Cookies and Preferences", updated: "Last updated: December 14, 2026",
+      title: "Cookie Information – GAMEEXORA", heading: "Cookies and Preferences", updated: "Last updated: December 15, 2026",
       intro: "GAMEEXORA may use essential browser storage to operate the site and remember preferences. Advertising technologies are enabled only after the configured consent mechanism provides the required signals.",
       sections: [
         ["Essential storage", "Storage may be used for requested features such as sign-in, security and language preferences."],
-        ["Advertising and third-party technologies", "If advertising is enabled, Google and the consent management platform may use identifiers or similar data under their own technologies. Personalized advertising is not enabled without the required consent."],
+        ["Advertising, live chat and third-party technologies", "If advertising is enabled, Google and the consent management platform may use identifiers or similar data under their own technologies. Personalized advertising is not enabled without the required consent. Tawk.to live chat may process information you submit through chat and technical data needed to provide the service."],
         ["Managing preferences", "When a CMP is configured, open preferences from the advertising privacy link in the site footer. Ads do not load without CMP configuration. You can clear or block storage in your browser settings; some features, such as sign-in, may then be affected."]
       ]
     },
     ru: {
-      title: "Информация о файлах cookie – GAMEEXORA", heading: "Файлы cookie и настройки", updated: "Последнее обновление: 14 декабря 2026 г.",
+      title: "Информация о файлах cookie – GAMEEXORA", heading: "Файлы cookie и настройки", updated: "Последнее обновление: 15 декабря 2026 г.",
       intro: "GAMEEXORA может использовать необходимое хранилище браузера для работы сайта и сохранения предпочтений. Рекламные технологии включаются только после передачи требуемых сигналов настроенной системой согласия.",
       sections: [
         ["Необходимое хранение", "Хранение может использоваться для запрошенных функций, например входа, безопасности и языковых настроек."],
-        ["Реклама и сторонние технологии", "Если реклама включена, Google и платформа управления согласием могут использовать идентификаторы или аналогичные данные в рамках собственных технологий. Персонализированная реклама не включается без необходимого согласия."],
+        ["Реклама, онлайн-чат и сторонние технологии", "Если реклама включена, Google и платформа управления согласием могут использовать идентификаторы или аналогичные данные в рамках собственных технологий. Персонализированная реклама не включается без необходимого согласия. Онлайн-чат Tawk.to может обрабатывать отправленные вами сообщения и технические данные, необходимые для предоставления услуги."],
         ["Управление настройками", "Если CMP настроена, откройте настройки по ссылке конфиденциальности рекламы внизу сайта. Без настройки CMP реклама не загружается. Вы можете удалить или заблокировать хранилище в настройках браузера; это может повлиять на вход и другие функции."]
       ]
     },
     az: {
-      title: "Kukilər haqqında məlumat – GAMEEXORA", heading: "Kukilər və seçimlər", updated: "Son yenilənmə: 14 dekabr 2026",
+      title: "Kukilər haqqında məlumat – GAMEEXORA", heading: "Kukilər və seçimlər", updated: "Son yenilənmə: 15 dekabr 2026",
       intro: "GAMEEXORA saytın işləməsi və seçimlərin yadda saxlanması üçün zəruri brauzer yaddaşından istifadə edə bilər. Reklam texnologiyaları yalnız konfiqurasiya olunmuş razılıq mexanizmi tələb olunan siqnalları ötürdükdən sonra aktivləşdirilir.",
       sections: [
         ["Zəruri yaddaş", "Daxilolma, təhlükəsizlik və dil seçimi kimi tələb olunan funksiyalar üçün yaddaş istifadə oluna bilər."],
-        ["Reklam və üçüncü tərəf texnologiyaları", "Reklamlar aktiv edilərsə, Google və razılıq idarəetmə platforması öz texnologiyaları çərçivəsində identifikatorlardan və ya oxşar məlumatlardan istifadə edə bilər. Fərdiləşdirilmiş reklam tələb olunan razılıq olmadan aktivləşdirilmir."],
+        ["Reklam, canlı çat və üçüncü tərəf texnologiyaları", "Reklamlar aktiv edilərsə, Google və razılıq idarəetmə platforması öz texnologiyaları çərçivəsində identifikatorlardan və ya oxşar məlumatlardan istifadə edə bilər. Fərdiləşdirilmiş reklam tələb olunan razılıq olmadan aktivləşdirilmir. Tawk.to canlı çat xidməti çatda paylaşdığınız məlumatları və xidmət üçün zəruri texniki məlumatları emal edə bilər."],
         ["Seçimlərin idarə olunması", "CMP qurulubsa, saytın altındakı reklam məxfiliyi keçidi ilə seçimləri aça bilərsiniz. CMP qurulmayıbsa reklam yüklənmir. Brauzer parametrlərində yaddaşı silə və ya bloklaya bilərsiniz; bu, hesaba giriş kimi funksiyalara təsir edə bilər."]
       ]
     }
