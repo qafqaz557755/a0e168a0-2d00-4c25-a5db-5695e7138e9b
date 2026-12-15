@@ -6,6 +6,14 @@
     <meta name="theme-color" content="#090914" />
     <meta name="description" content="Oyunları, platformaları və oyun xəbərlərini GAMEEXORA-da kəşf edin." />
     <title>GAMEEXORA — Oyunlar, seçilmiş dünyalar</title>
+    <script>
+      try {
+        const savedTheme=localStorage.getItem("gameexora.theme");
+        document.documentElement.dataset.theme=savedTheme==="light"?"light":"dark";
+      } catch {
+        document.documentElement.dataset.theme="dark";
+      }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Oswald:wght@500;600&display=swap" rel="stylesheet" />

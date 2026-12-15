@@ -131,6 +131,185 @@ function renderNotifications() {
   list.innerHTML=latest.length?latest.map(game=>`<article class="notification-item"><a href="#/game/${escapeHTML(game.id)}">${escapeHTML(game.title)}</a><small>${escapeHTML(game.is_upcoming?t("Coming soon"):t("New game added"))} · ${escapeHTML(dateLabel(game.created_at))}</small></article>`).join(""):`<p class="detail-muted">${escapeHTML(t("No notifications yet."))}</p>`;
 }
 
+function profileUrl(profile) {
+  return `#/player/${encodeURIComponent(profile.profile_slug||profile.id)}`;
+}
+
+function profileInitial(name) {
+  return Array.from(name||"G")[0]?.toLocaleUpperCase(getLocale())||"G";
+}
+
+async function loadProfileHistory(userId) {
+  const result=await publicClient.from("user_game_history").select("game_id,last_viewed_at").eq("user_id",userId).order("last_viewed_at",{ascending:false}).limit(12);
+  if(result.error&&(result.error.code==="42P01"||result.error.code==="PGRST205"))return {data:[]};
+  return result;
+}
+
+async function renderProfilePage(profileSlug="") {
+  if(!publicClient){renderNotFound();return;}
+  const isOwn=!profileSlug;
+  if(isOwn&&!signedInUser) {
+    app.innerHTML=`<section class="public-empty profile-signin"><span class="eyebrow">GAMEEXORA PLAYER</span><h1>${escapeHTML(t("Sign in to view your profile."))}</h1><button class="primary-button" type="button" id="profileSignIn">${escapeHTML(t("Sign in"))}</button></section>`;
+    document.querySelector("#profileSignIn").addEventListener("click",openAccountModal);
+    return;
+  }
+  app.innerHTML=`<section class="page-loading profile-loading"><div class="loading-brand"><span class="brand-mark">GX</span><strong>GAMEEXORA</strong></div><div class="skeleton-hero"></div></section>`;
+  const profileFields="id,profile_slug,display_name,avatar_url,banner_url,bio,is_public,website_url,country,favorite_genres,favorite_platforms,created_at";
+  let profileResult=isOwn
+    ?await publicClient.from("profiles").select(`${profileFields},email`).eq("id",signedInUser.id).single()
+    :await publicClient.from("public_profiles").select(profileFields).eq("profile_slug",profileSlug).maybeSingle();
+  if(profileResult.error&&["42703","PGRST204","PGRST205","42P01"].includes(profileResult.error.code)) {
+    profileResult=isOwn
+      ?await publicClient.from("profiles").select("id,email,display_name,avatar_url,created_at").eq("id",signedInUser.id).single()
+      :await publicClient.from("profiles").select("id,display_name,avatar_url,created_at").eq("id",profileSlug).maybeSingle();
+  }
+  if(profileResult.error||!profileResult.data) {
+    app.innerHTML=`<section class="public-empty not-found"><span class="eyebrow">404 / PLAYER</span><h1>${escapeHTML(t("Profile not found"))}</h1><a class="primary-button" href="#/">${escapeHTML(t("Back to homepage"))}</a></section>`;
+    return;
+  }
+  const profile=profileResult.data;
+  profile.profile_slug=profile.profile_slug||`player-${profile.id.slice(0,8)}`;
+  profile.bio=profile.bio||"";
+  profile.banner_url=profile.banner_url||"";
+  profile.website_url=profile.website_url||"";
+  profile.country=profile.country||"";
+  profile.favorite_genres=Array.isArray(profile.favorite_genres)?profile.favorite_genres:[];
+  profile.favorite_platforms=Array.isArray(profile.favorite_platforms)?profile.favorite_platforms:[];
+  profile.is_public=profile.is_public!==false;
+  const [favoritesResult,historyResult,reviewsResult]=await Promise.all([
+    isOwn?publicClient.from("user_favorites").select("game_id,created_at").eq("user_id",profile.id).order("created_at",{ascending:false}).limit(12):Promise.resolve({data:[]}),
+    isOwn?loadProfileHistory(profile.id):Promise.resolve({data:[]}),
+    publicClient.from("reviews").select("id,rating,status,review_text,created_at,games(title,slug)").eq("user_id",profile.id).eq("status","published").order("created_at",{ascending:false}).limit(12)
+  ]);
+  const loadError=favoritesResult.error||historyResult.error||reviewsResult.error;
+  if(loadError){showToast(`${t("Unable to load profile:")} ${loadError.message}`);return;}
+  const favoriteGames=(favoritesResult.data||[]).map(item=>games.find(game=>game.id===item.game_id)).filter(Boolean);
+  const historyGames=(historyResult.data||[]).map(item=>games.find(game=>game.id===item.game_id)).filter(Boolean);
+  const reviews=reviewsResult.data||[];
+  const averageRating=reviews.length?reviews.reduce((sum,review)=>sum+Number(review.rating||0),0)/reviews.length:0;
+  const displayName=profile.display_name||profile.email?.split("@")[0]||t("Player");
+  const avatar=externalUrl(profile.avatar_url);
+  const banner=externalUrl(profile.banner_url);
+  const website=externalUrl(profile.website_url);
+  const publicLink=`${location.origin}/${profileUrl(profile).replace(/^#/,"")}`;
+  app.innerHTML=`<section class="profile-page">
+    <header class="profile-hero" style="${banner?`--profile-banner:url('${banner}')`:""}">
+      <div class="profile-hero-overlay"></div>
+      <div class="profile-identity">
+        <span class="profile-avatar" style="${avatar?`background-image:url('${avatar}')`:""}">${avatar?"":escapeHTML(profileInitial(displayName))}</span>
+        <div><span class="profile-kicker">GAMEEXORA PLAYER</span><h1>${escapeHTML(displayName)}</h1><p>@${escapeHTML(profile.profile_slug||profile.id.slice(0,8))} · ${escapeHTML(t("Member since"))} ${escapeHTML(dateLabel(profile.created_at))}</p></div>
+      </div>
+      ${isOwn?`<button class="profile-edit-button" type="button" data-profile-edit>${escapeHTML(t("Edit profile"))}</button>`:`<button class="profile-share-button" type="button" data-copy-profile>${escapeHTML(t("Share profile"))}</button>`}
+    </header>
+    <div class="profile-layout">
+      <aside class="profile-sidebar">
+        <section class="profile-panel"><span class="profile-panel-label">${escapeHTML(t("About"))}</span><p>${escapeHTML(profile.bio||t("This player has not added a bio yet."))}</p>${profile.country?`<small>${escapeHTML(t("Country"))}: ${escapeHTML(profile.country)}</small>`:""}${website?`<a href="${website}" target="_blank" rel="noopener noreferrer">${escapeHTML(t("Website"))} ↗</a>`:""}</section>
+        <section class="profile-panel"><span class="profile-panel-label">${escapeHTML(t("Favorite genres"))}</span><div class="profile-tags">${profile.favorite_genres?.length?profile.favorite_genres.map(value=>`<span>${escapeHTML(value)}</span>`).join(""):`<p>${escapeHTML(t("No preferences added."))}</p>`}</div></section>
+        <section class="profile-panel"><span class="profile-panel-label">${escapeHTML(t("Favorite platforms"))}</span><div class="profile-tags">${profile.favorite_platforms?.length?profile.favorite_platforms.map(value=>`<span>${escapeHTML(value)}</span>`).join(""):`<p>${escapeHTML(t("No preferences added."))}</p>`}</div></section>
+      </aside>
+      <div class="profile-content">
+        <section class="profile-stats">
+          <article><strong>${favoriteGames.length}</strong><span>${escapeHTML(t("Favorites"))}</span></article>
+          <article><strong>${historyGames.length}</strong><span>${escapeHTML(t("Recently viewed"))}</span></article>
+          <article><strong>${reviews.length}</strong><span>${escapeHTML(t("Reviews"))}</span></article>
+          <article><strong>${averageRating?averageRating.toFixed(1):"—"}</strong><span>${escapeHTML(t("Average rating"))}</span></article>
+        </section>
+        ${isOwn?`<section class="profile-panel profile-editor" id="profileEditor" hidden><div class="profile-panel-heading"><div><span class="profile-panel-label">${escapeHTML(t("Profile settings"))}</span><h2>${escapeHTML(t("Edit profile"))}</h2></div></div><form id="profileEditForm">
+          <label>${escapeHTML(t("Display name"))}<input name="display_name" maxlength="60" value="${escapeHTML(profile.display_name||"")}" required></label>
+          <label>${escapeHTML(t("About"))}<textarea name="bio" maxlength="500" rows="4">${escapeHTML(profile.bio||"")}</textarea></label>
+          <label>${escapeHTML(t("Country"))}<input name="country" maxlength="80" value="${escapeHTML(profile.country||"")}" ></label>
+          <label>${escapeHTML(t("Website"))}<input name="website_url" type="url" value="${escapeHTML(profile.website_url||"")}" placeholder="https://..."></label>
+          <label>${escapeHTML(t("Avatar URL"))}<input name="avatar_url" type="url" value="${escapeHTML(profile.avatar_url||"")}" placeholder="https://..."></label>
+          <label>${escapeHTML(t("Upload avatar"))}<input name="avatar_file" type="file" accept="image/jpeg,image/png,image/webp,image/avif"></label>
+          <label>${escapeHTML(t("Banner URL"))}<input name="banner_url" type="url" value="${escapeHTML(profile.banner_url||"")}" placeholder="https://..."></label>
+          <label>${escapeHTML(t("Upload banner"))}<input name="banner_file" type="file" accept="image/jpeg,image/png,image/webp,image/avif"></label>
+          <label>${escapeHTML(t("Favorite genres"))}<textarea name="favorite_genres" rows="3" placeholder="${escapeHTML(t("One item per line"))}">${escapeHTML(profile.favorite_genres?.join("\n")||"")}</textarea></label>
+          <label>${escapeHTML(t("Favorite platforms"))}<textarea name="favorite_platforms" rows="3" placeholder="${escapeHTML(t("One item per line"))}">${escapeHTML(profile.favorite_platforms?.join("\n")||"")}</textarea></label>
+          <label class="profile-checkbox"><input name="is_public" type="checkbox" ${profile.is_public?"checked":""}><span>${escapeHTML(t("Show this profile publicly"))}</span></label>
+          <button class="primary-button" type="submit">${escapeHTML(t("Save profile"))}</button>
+        </form></section>`:""}
+        <section class="profile-panel"><div class="profile-panel-heading"><div><span class="profile-panel-label">${escapeHTML(t("Game collection"))}</span><h2>${escapeHTML(t("Favorite games"))}</h2></div><a href="#/catalog">${escapeHTML(t("Explore games"))} ↗</a></div><div class="profile-game-grid">${favoriteGames.length?favoriteGames.map(game=>card(game,0)).join(""):`<p>${escapeHTML(t("No favorite games yet."))}</p>`}</div></section>
+        <section class="profile-panel"><div class="profile-panel-heading"><div><span class="profile-panel-label">${escapeHTML(t("Activity"))}</span><h2>${escapeHTML(t("Recently viewed"))}</h2></div></div><div class="profile-game-grid">${historyGames.length?historyGames.map(game=>card(game,0)).join(""):`<p>${escapeHTML(t("No recently viewed games yet."))}</p>`}</div></section>
+        <section class="profile-panel"><div class="profile-panel-heading"><div><span class="profile-panel-label">${escapeHTML(t("Community"))}</span><h2>${escapeHTML(t("Player reviews"))}</h2></div></div><div class="profile-review-list">${reviews.length?reviews.map(review=>`<article><div><strong>${escapeHTML(review.games?.title||t("Game"))}</strong><span>★ ${review.rating}/5</span></div><p>${escapeHTML(review.review_text)}</p><small>${escapeHTML(dateLabel(review.created_at))}</small></article>`).join(""):`<p>${escapeHTML(t("No published reviews yet."))}</p>`}</div></section>
+      </div>
+    </div>
+    <span class="visually-hidden" data-profile-link>${escapeHTML(publicLink)}</span>
+  </section>`;
+  document.querySelector("[data-profile-edit]")?.addEventListener("click",()=>document.querySelector("#profileEditor").hidden=false);
+  document.querySelector("[data-copy-profile]")?.addEventListener("click",async()=>{
+    try {await navigator.clipboard.writeText(publicLink);showToast(t("Profile link copied."));}
+    catch {showToast(t("Unable to copy profile link."));}
+  });
+  document.querySelector("#profileEditForm")?.addEventListener("submit",event=>saveProfilePage(event));
+  setupPremiumEffects();
+}
+
+async function saveProfilePage(event) {
+  event.preventDefault();
+  const form=event.currentTarget;
+  const button=form.querySelector('[type="submit"]');
+  const displayName=form.elements.display_name.value.trim();
+  const bio=form.elements.bio.value.trim();
+  const country=form.elements.country.value.trim();
+  let websiteUrl=form.elements.website_url.value.trim();
+  let avatarUrl=form.elements.avatar_url.value.trim();
+  let bannerUrl=form.elements.banner_url.value.trim();
+  const avatarFile=form.elements.avatar_file.files?.[0];
+  const bannerFile=form.elements.banner_file.files?.[0];
+  const favoriteGenres=form.elements.favorite_genres.value.split(/\n|,/).map(value=>value.trim()).filter(Boolean).slice(0,12);
+  const favoritePlatforms=form.elements.favorite_platforms.value.split(/\n|,/).map(value=>value.trim()).filter(Boolean).slice(0,12);
+  if(!displayName||displayName.length>60){showToast(t("Display name must be between 1 and 60 characters."));return;}
+  for(const [value,label] of [[websiteUrl,t("Website")],[avatarUrl,t("Avatar URL")],[bannerUrl,t("Banner URL")]]) {
+    if(!value)continue;
+    try {const url=new URL(value);if(!["http:","https:"].includes(url.protocol))throw new Error();}
+    catch {showToast(`${label}: ${t("Use a valid HTTP or HTTPS URL.")}`);return;}
+  }
+  for(const file of [avatarFile,bannerFile]) {
+    if(file&&(!["image/jpeg","image/png","image/webp","image/avif"].includes(file.type)||file.size>10*1024*1024)){showToast(t("Choose a supported image under 10 MB."));return;}
+  }
+  button.disabled=true;
+  try {
+    if(avatarFile) {
+      const optimized=await optimizeImageFile(avatarFile);
+      const path=`avatars/${signedInUser.id}/${crypto.randomUUID()}.${optimized.name.split(".").pop()}`;
+      const upload=await publicClient.storage.from("game-assets").upload(path,optimized,{cacheControl:"31536000",upsert:false,contentType:optimized.type});
+      if(upload.error)throw upload.error;
+      avatarUrl=publicClient.storage.from("game-assets").getPublicUrl(path).data.publicUrl;
+    }
+    if(bannerFile) {
+      const optimized=await optimizeImageFile(bannerFile);
+      const path=`banners/${signedInUser.id}/${crypto.randomUUID()}.${optimized.name.split(".").pop()}`;
+      const upload=await publicClient.storage.from("game-assets").upload(path,optimized,{cacheControl:"31536000",upsert:false,contentType:optimized.type});
+      if(upload.error)throw upload.error;
+      bannerUrl=publicClient.storage.from("game-assets").getPublicUrl(path).data.publicUrl;
+    }
+    let {error}=await publicClient.rpc("update_my_profile",{
+      profile_display_name:displayName,
+      profile_avatar_url:avatarUrl,
+      profile_banner_url:bannerUrl,
+      profile_bio:bio,
+      profile_website_url:websiteUrl,
+      profile_country:country,
+      profile_is_public:form.elements.is_public.checked,
+      profile_favorite_genres:favoriteGenres,
+      profile_favorite_platforms:favoritePlatforms
+    });
+    if(error&&error.code==="PGRST202") {
+      ({error}=await publicClient.rpc("update_my_profile",{
+        profile_display_name:displayName,
+        profile_avatar_url:avatarUrl
+      }));
+    }
+    if(error)throw error;
+    showToast(t("Profile updated."));
+    await renderProfilePage();
+  } catch(error) {
+    showToast(`${t("Profile update failed:")} ${error.message}`);
+  } finally {
+    button.disabled=false;
+  }
+}
+
 function setupPremiumEffects() {
   app.removeAttribute("aria-busy");
   document.body.classList.add("page-ready");
@@ -998,6 +1177,17 @@ async function route(trackView = true) {
     return;
   }
   document.querySelectorAll(".desktop-nav a").forEach(a=>a.classList.remove("active"));
+  if(path==="/profile"||path.startsWith("/player/")) {
+    let profileSlug="";
+    try{profileSlug=path.startsWith("/player/")?decodeURIComponent(path.split("/")[2]||""):"";}catch{profileSlug="";}
+    await renderProfilePage(profileSlug);
+    if(!isCurrentRoute())return;
+    updatePageMetadata(path);
+    appendPublicFooter();
+    setupPremiumEffects();
+    window.scrollTo({top:0,behavior:"instant"});
+    return;
+  }
   if (path === "/" || path === "") {
     home();
   } else if (path === "/catalog") {
@@ -1219,7 +1409,7 @@ const menu=document.querySelector("#mobileMenu");
 document.querySelector("#menuButton").addEventListener("click",()=>{ menu.classList.add("open"); menu.setAttribute("aria-hidden","false"); });
 document.querySelector("#closeMenu").addEventListener("click",()=>{ menu.classList.remove("open"); menu.setAttribute("aria-hidden","true"); });
 menu.querySelectorAll("a").forEach(a=>a.addEventListener("click",()=>menu.classList.remove("open")));
-document.querySelector("#mobileAccountButton").addEventListener("click",()=>{menu.classList.remove("open");menu.setAttribute("aria-hidden","true");openAccountModal();});
+document.querySelector("#mobileAccountButton").addEventListener("click",()=>{menu.classList.remove("open");menu.setAttribute("aria-hidden","true");if(signedInUser)location.hash="/profile";else openAccountModal();});
 
 const searchOverlay=document.querySelector("#searchOverlay");
 const globalSearch=document.querySelector("#globalSearch");
@@ -1245,7 +1435,8 @@ document.querySelectorAll("[data-search]").forEach(b=>b.addEventListener("click"
 
 const accountModal=document.querySelector("#accountModal");
 document.querySelector("#accountButton").addEventListener("click",()=>{
-  openAccountModal();
+  if(signedInUser)location.hash="/profile";
+  else openAccountModal();
 });
 document.querySelector("#themeToggle").addEventListener("click",toggleTheme);
 document.querySelector("#notificationToggle").addEventListener("click",()=>{

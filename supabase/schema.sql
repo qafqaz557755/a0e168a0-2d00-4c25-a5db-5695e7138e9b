@@ -11,6 +11,14 @@ create table if not exists public.profiles (
   email text not null,
   display_name text not null default '',
   avatar_url text not null default '',
+  profile_slug text not null default '',
+  bio text not null default '',
+  banner_url text not null default '',
+  is_public boolean not null default true,
+  website_url text not null default '',
+  country text not null default '',
+  favorite_genres text[] not null default '{}',
+  favorite_platforms text[] not null default '{}',
   is_suspended boolean not null default false,
   created_at timestamptz not null default now()
 );
@@ -144,6 +152,14 @@ create table if not exists public.user_game_history (
 );
 create index if not exists user_game_history_user_viewed_idx
   on public.user_game_history(user_id,last_viewed_at desc);
+create unique index if not exists profiles_profile_slug_uidx on public.profiles(profile_slug);
+
+create or replace view public.public_profiles as
+select id,profile_slug,display_name,avatar_url,banner_url,bio,website_url,country,
+  favorite_genres,favorite_platforms,created_at
+from public.profiles
+where is_public;
+grant select on public.public_profiles to anon, authenticated;
 revoke all on table public.user_favorites from anon, public;
 grant select, insert, delete on public.user_favorites to authenticated;
 
@@ -284,8 +300,46 @@ begin
     where admin_reply_author_id=profile_id;
 end;
 $$;
+create or replace function public.update_my_profile(
+  profile_display_name text,
+  profile_avatar_url text,
+  profile_banner_url text,
+  profile_bio text,
+  profile_website_url text,
+  profile_country text,
+  profile_is_public boolean,
+  profile_favorite_genres text[],
+  profile_favorite_platforms text[]
+)
+returns void language plpgsql security definer set search_path = public
+as $$
+declare
+  profile_id uuid := auth.uid();
+  clean_name text := btrim(coalesce(profile_display_name,''));
+  clean_avatar text := btrim(coalesce(profile_avatar_url,''));
+  clean_banner text := btrim(coalesce(profile_banner_url,''));
+  clean_bio text := left(btrim(coalesce(profile_bio,'')),500);
+  clean_website text := btrim(coalesce(profile_website_url,''));
+  clean_country text := left(btrim(coalesce(profile_country,'')),80);
+begin
+  if profile_id is null then raise exception 'Authentication required'; end if;
+  if clean_name='' or char_length(clean_name)>60 then raise exception 'Display name must be between 1 and 60 characters'; end if;
+  if char_length(clean_avatar)>2048 or (clean_avatar<>'' and clean_avatar !~* '^https?://') then raise exception 'Profile photo URL must use HTTP or HTTPS'; end if;
+  if char_length(clean_banner)>2048 or (clean_banner<>'' and clean_banner !~* '^https?://') then raise exception 'Profile banner URL must use HTTP or HTTPS'; end if;
+  if char_length(clean_website)>2048 or (clean_website<>'' and clean_website !~* '^https?://') then raise exception 'Website URL must use HTTP or HTTPS'; end if;
+  update public.profiles set display_name=clean_name,avatar_url=clean_avatar,banner_url=clean_banner,bio=clean_bio,
+    website_url=clean_website,country=clean_country,is_public=coalesce(profile_is_public,true),
+    favorite_genres=coalesce(profile_favorite_genres,'{}'),favorite_platforms=coalesce(profile_favorite_platforms,'{}')
+  where id=profile_id;
+  if not found then raise exception 'Profile not found'; end if;
+  update public.reviews set reviewer_name=clean_name,reviewer_avatar_url=clean_avatar where user_id=profile_id;
+  update public.reviews set admin_reply_author_name=clean_name,admin_reply_author_avatar_url=clean_avatar where admin_reply_author_id=profile_id;
+end;
+$$;
 revoke all on function public.update_my_profile(text,text) from public;
 grant execute on function public.update_my_profile(text,text) to authenticated;
+revoke all on function public.update_my_profile(text,text,text,text,text,text,boolean,text[],text[]) from public;
+grant execute on function public.update_my_profile(text,text,text,text,text,text,boolean,text[],text[]) to authenticated;
 
 create or replace function public.sync_review_author_display()
 returns trigger language plpgsql security definer set search_path = public
@@ -528,8 +582,8 @@ create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public
 as $$
 begin
-  insert into public.profiles(id,email,display_name)
-  values(new.id, coalesce(new.email,''), coalesce(new.raw_user_meta_data->>'display_name',''))
+  insert into public.profiles(id,email,display_name,profile_slug)
+  values(new.id,coalesce(new.email,''),coalesce(new.raw_user_meta_data->>'display_name',''),'player-'||substr(new.id::text,1,8))
   on conflict (id) do nothing;
   return new;
 end;
@@ -657,7 +711,8 @@ grant select, insert, update, delete on public.user_game_history to authenticate
 
 create policy "role read self or admin" on public.admin_roles for select using (user_id=auth.uid() or public.is_admin());
 create policy "admin role write" on public.admin_roles for all using (public.is_admin()) with check (public.is_admin());
-create policy "profile self or admin read" on public.profiles for select using (id=auth.uid() or public.is_admin());
+drop policy if exists "profile self or admin read" on public.profiles;
+create policy "profile public or self read" on public.profiles for select using (is_public or id=auth.uid() or public.is_admin());
 drop policy if exists "profile self edit" on public.profiles;
 create policy "admin profile manage" on public.profiles for all using (public.is_admin()) with check (public.is_admin());
 
@@ -710,6 +765,12 @@ create policy "admin delete game assets" on storage.objects for delete using (bu
 create policy "admin upload own profile avatar" on storage.objects for insert with check (
   bucket_id='game-assets'
   and (storage.foldername(name))[1]='avatars'
+  and (storage.foldername(name))[2]=auth.uid()::text
+);
+drop policy if exists "user upload own profile banner" on storage.objects;
+create policy "user upload own profile banner" on storage.objects for insert with check (
+  bucket_id='game-assets'
+  and (storage.foldername(name))[1]='banners'
   and (storage.foldername(name))[2]=auth.uid()::text
 );
 
