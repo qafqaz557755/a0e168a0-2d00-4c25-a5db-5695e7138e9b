@@ -763,8 +763,10 @@ function catalog(query="") {
   const parameters=new URLSearchParams(query);
   const categorySlug=parameters.get("category");
   const platformSlug=parameters.get("platform");
+  const requestedSort=parameters.get("sort");
   if(categorySlug)state.genre=t(localizedContent(publicCategories.find(category=>slugify(localizedContent(category,"name"))===categorySlug),"name"))||"all";
   if(platformSlug)state.platform=t(localizedContent(publicPlatforms.find(platform=>slugify(localizedContent(platform,"name"))===platformSlug),"name"))||"all";
+  state.sortBy=["recent","release","popular","downloaded","title","price-low","price-high"].includes(requestedSort)?requestedSort:"recent";
   state.featured=parameters.has("featured");
   state.editor=parameters.has("editor");
   state.upcoming=parameters.has("upcoming");
@@ -1007,38 +1009,57 @@ async function detail(id, isCurrentRoute) {
         iframe.allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
         iframe.allowFullscreen=true;
         let playbackAttempts=0;
+        let playerPlaying=false;
+        let fallbackTimer;
         const sendPlayerCommand=(func,args=[])=>{
           iframe.contentWindow?.postMessage(JSON.stringify({event:"command",func,args,id:iframeId}),"https://www.youtube.com");
+        };
+        const showVideoFallback=()=>{
+          window.removeEventListener("message",onPlayerMessage);
+          window.clearInterval(playbackTimer);
+          window.clearTimeout(fallbackTimer);
+          if(!iframe.isConnected)return;
+          const fallback=document.createElement("a");
+          fallback.className="detail-video-fallback";
+          fallback.href=externalUrl(showcaseItems[activeIndex].url);
+          fallback.target="_blank";
+          fallback.rel="noopener noreferrer";
+          fallback.innerHTML=`<span aria-hidden="true">▶</span><b>${escapeHTML(t("Watch on YouTube"))}</b><small>${escapeHTML(t("The embedded player is unavailable in this browser."))}</small>`;
+          iframe.replaceWith(fallback);
         };
         const onPlayerMessage=event=>{
           if(event.source!==iframe.contentWindow||event.origin!=="https://www.youtube.com")return;
           let payload;
           try{payload=typeof event.data==="string"?JSON.parse(event.data):event.data;}catch{return;}
           if(payload?.event==="onReady") {
+            sendPlayerCommand("addEventListener",["onStateChange"]);
+            sendPlayerCommand("addEventListener",["onError"]);
             sendPlayerCommand("mute");
             sendPlayerCommand("playVideo");
           }
-          if(payload?.event==="onError") {
+          if(payload?.event==="onStateChange"&&Number(payload.info)===1) {
+            playerPlaying=true;
+            window.clearTimeout(fallbackTimer);
             window.removeEventListener("message",onPlayerMessage);
-            const fallback=document.createElement("a");
-            fallback.className="detail-video-fallback";
-            fallback.href=externalUrl(showcaseItems[activeIndex].url);
-            fallback.target="_blank";
-            fallback.rel="noopener noreferrer";
-            fallback.textContent=t("Watch on YouTube");
-            iframe.replaceWith(fallback);
+          }
+          if(payload?.event==="onError") {
+            showVideoFallback();
           }
         };
+        let playbackTimer;
         window.addEventListener("message",onPlayerMessage);
         iframe.addEventListener("load",()=>{
           iframe.contentWindow?.postMessage(JSON.stringify({event:"listening",id:iframeId}),"https://www.youtube.com");
-          const playbackTimer=window.setInterval(()=>{
+          playbackTimer=window.setInterval(()=>{
             playbackAttempts+=1;
             sendPlayerCommand("mute");
             sendPlayerCommand("playVideo");
             if(playbackAttempts>=6)window.clearInterval(playbackTimer);
           },500);
-          window.setTimeout(()=>window.removeEventListener("message",onPlayerMessage),5000);
+          fallbackTimer=window.setTimeout(()=>{
+            if(!playerPlaying)showVideoFallback();
+            else window.removeEventListener("message",onPlayerMessage);
+          },8000);
         },{once:true});
         videoButton.replaceWith(iframe);
         return;
@@ -1257,22 +1278,90 @@ async function route(trackView = true) {
 function appendPublicFooter() {
   const footer=document.createElement("footer");
   footer.className="public-footer";
-  const siteName=typeof publicSettings["site.name"]==="string"?publicSettings["site.name"]:"GAMEEXORA";
-  const content=localizedValue(publicSettings["footer.content"]);
-  const copyright=localizedValue(publicSettings["footer.copyright"])||`© ${new Date().getFullYear()} ${siteName}`;
   const social=Array.isArray(publicSettings["social.links"])?publicSettings["social.links"]:[];
-  const aboutLink=`<a href="#/about">${escapeHTML(t("Hakkımızda"))}</a>`;
-  const privacyLink=`<a href="#/privacy">${escapeHTML(t("Gizlilik Politikası"))}</a>`;
-  const termsLink=`<a href="#/terms">${escapeHTML(t("Terms of Service"))}</a>`;
-  const cookiesLink=`<a href="#/cookies">${escapeHTML(t("Cookie information"))}</a>`;
-  const contactLink=`<a href="#/contact">${escapeHTML(t("Contact"))}</a>`;
-  const consentLink=publicSettings.advertising?.cmpScriptUrl?`<button class="footer-consent-button" type="button" data-manage-ad-consent>${escapeHTML(t("Manage ad privacy"))}</button>`:"";
-  const links=social.filter(link=>link&&typeof link==="object"&&externalUrl(link.url)).map(link=>{
-    let label=localizedValue(link.label)||link.label;
-    if(!label){try{label=new URL(link.url).hostname;}catch{label="Social link";}}
-    return `<a href="${externalUrl(link.url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(label)} ↗</a>`;
+  const socialSites=[
+    {name:"Instagram",hosts:["instagram.com"],icon:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle class="footer-icon-fill" cx="18" cy="6" r="1"/></svg>'},
+    {name:"TikTok",hosts:["tiktok.com"],icon:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3v11.2a4.3 4.3 0 1 1-3.5-4.2"/><path d="M14 3c.4 3.2 2.2 5.2 5.5 5.6"/></svg>'},
+    {name:"YouTube",hosts:["youtube.com","youtu.be"],icon:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="4"/><path class="footer-icon-fill" d="m10 9 5 3-5 3z"/></svg>'},
+    {name:"Facebook",hosts:["facebook.com","fb.com"],icon:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 21v-8h3l.5-4H14V7c0-1.2.4-2 2-2h1.7V1.4A22 22 0 0 0 15.2 1C12.7 1 11 2.5 11 5.4V9H8v4h3v8z"/></svg>'}
+  ];
+  const socialLinks=social.flatMap(link=>{
+    if(!link||typeof link!=="object")return [];
+    try {
+      const url=new URL(link.url);
+      if(!["https:","http:"].includes(url.protocol))return [];
+      const host=url.hostname.toLowerCase().replace(/^www\./,"");
+      const site=socialSites.find(item=>item.hosts.includes(host));
+      return site?[`<a href="${escapeHTML(url.href)}" target="_blank" rel="noopener noreferrer" aria-label="${site.name}" title="${site.name}">${site.icon}</a>`]:[];
+    } catch {return [];}
   }).join("");
-  footer.innerHTML=`${renderAdSlot("footer",publicSettings.advertising)}<div><a class="brand-name" href="#/">${escapeHTML(siteName)}</a><p>${escapeHTML(content)}</p></div><nav class="footer-links" aria-label="${escapeHTML(t("Site links"))}">${aboutLink}${privacyLink}${termsLink}${cookiesLink}${contactLink}${consentLink}${links}</nav><small>${escapeHTML(copyright)}</small>`;
+  const footerGroup=(title,items,label)=>`<nav class="footer-group" aria-label="${label}"><h2>${title}</h2><ul>${items.join("")}</ul></nav>`;
+  const footerLink=(label,href)=>`<li><a href="${href}">${label}</a></li>`;
+  const shortcuts=[
+    footerLink("Ana səhifə","#/"),
+    footerLink("Bütün oyunlar","#/catalog"),
+    footerLink("Yeni oyunlar","#/catalog?sort=recent"),
+    footerLink("Populyar oyunlar","#/catalog?sort=popular"),
+    footerLink("Pulsuz oyunlar","#/catalog?price=free"),
+    footerLink("Kateqoriyalar","#/catalog")
+  ];
+  const platformAliases=[
+    {label:"PC Games",names:["pc","pc games","windows"]},
+    {label:"Android Games",names:["android","android games"]},
+    {label:"iOS Games",names:["ios","ios games","iphone","ipad"]},
+    {label:"PlayStation",names:["playstation","ps","ps4","ps5","ps 4","ps 5"]},
+    {label:"Xbox",names:["xbox","xbox one","xbox series x"]}
+  ];
+  const platforms=platformAliases.flatMap(item=>{
+    const candidates=publicPlatforms.filter(candidate=>{
+      const name=normalizeSearchText(localizedContent(candidate,"name")).trim();
+      return item.names.includes(name)||(item.label==="PlayStation"&&name.startsWith("playstation "));
+    });
+    const platform=candidates.find(candidate=>normalizeSearchText(localizedContent(candidate,"name")).includes("5"))||candidates[0];
+    return platform?[footerLink(item.label,`#/catalog?platform=${encodeURIComponent(slugify(localizedContent(platform,"name")))}`)]:[];
+  });
+  const accountItems=signedInUser
+    ?[
+      footerLink("Mənim profilim","#/profile"),
+      footerLink("Favoritlərim","#/profile"),
+      '<li><button type="button" data-footer-account="settings">Hesab parametrləri</button></li>'
+    ]
+    :[
+      '<li><button type="button" data-footer-auth="login">Mənim profilim</button></li>',
+      '<li><button type="button" data-footer-auth="login">Favoritlərim</button></li>',
+      '<li><button type="button" data-footer-auth="login">Hesab parametrləri</button></li>',
+      '<li><button type="button" data-footer-auth="login">Daxil ol</button></li>',
+      '<li><button type="button" data-footer-auth="register">Qeydiyyat</button></li>'
+    ];
+  const information=[
+    footerLink("Haqqımızda","#/about"),
+    footerLink("Əlaqə","#/contact"),
+    footerLink("Məxfilik siyasəti","#/privacy"),
+    footerLink("İstifadə şərtləri","#/terms")
+  ];
+  const consentLink=publicSettings.advertising?.cmpScriptUrl?'<li><button class="footer-consent-button" type="button" data-manage-ad-consent>Reklam məxfiliyi</button></li>':"";
+  footer.innerHTML=`${renderAdSlot("footer",publicSettings.advertising)}<div class="footer-main">
+    <section class="footer-about" aria-label="GAMEEXORA haqqında">
+      <a class="footer-brand" href="#/" aria-label="GAMEEXORA ana səhifə"><span class="footer-brand-mark" aria-hidden="true">GX</span><span>GAMEEXORA</span></a>
+      <p>GAMEXORA – Oyun dünyasını kəşf etmək üçün müasir platforma! Ən populyar oyunları kəşf et, yeni oyunlardan xəbərdar ol və sevdiyin oyunları bir arada tap.</p>
+      ${socialLinks?`<nav class="footer-social" aria-label="Sosial şəbəkələr">${socialLinks}</nav>`:""}
+    </section>
+    ${footerGroup("Keçidlər",shortcuts,"Keçidlər")}
+    ${platforms.length?footerGroup("Platformalar",platforms,"Platformalar"):""}
+    ${footerGroup("İstifadəçi",accountItems,"İstifadəçi bölməsi")}
+    ${footerGroup("Kömək və məlumat",[...information,consentLink].filter(Boolean),"Kömək və məlumat")}
+  </div>
+  <div class="footer-bottom"><small>© ${new Date().getFullYear()} GAMEEXORA. Bütün hüquqlar qorunur.</small><span>Gaming dünyasının bir parçası ol!</span></div>`;
+  footer.addEventListener("click",event=>{
+    const authButton=event.target.closest("[data-footer-auth]");
+    if(authButton) {
+      const shouldLogin=authButton.dataset.footerAuth==="login";
+      openAccountModal();
+      if(isLogin!==shouldLogin)document.querySelector("#authSwitch").click();
+      return;
+    }
+    if(event.target.closest('[data-footer-account="settings"]'))openAccountModal();
+  });
   app.append(footer);
 }
 

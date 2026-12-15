@@ -84,6 +84,7 @@ const messages = {
   "The page you requested does not exist or has moved.": ["İstediğiniz sayfa mevcut değil veya taşınmış olabilir.", "The page you requested does not exist or has moved.", "Запрошенная страница не существует или была перемещена.", "İstədiyiniz səhifə mövcud deyil və ya ünvanı dəyişib."],
   "Back to homepage": ["Ana sayfaya dön", "Back to homepage", "На главную", "Ana səhifəyə qayıt"],
   "Play video": ["Videoyu oynat", "Play video", "Воспроизвести видео", "Videonu oynat"],
+  "The embedded player is unavailable in this browser.": ["Yerleşik oynatıcı bu tarayıcıda kullanılamıyor.", "The embedded player is unavailable in this browser.", "Встроенный плеер недоступен в этом браузере.", "Daxil edilmiş oynadıcı bu brauzerdə əlçatan deyil."],
   "Selected by GAMEEXORA": ["GAMEEXORA tarafından seçildi", "Selected by GAMEEXORA", "Выбор GAMEEXORA", "GAMEEXORA seçimi"],
   "Explore game": ["Oyunu keşfet", "Explore game", "Подробнее об игре", "Oyunu kəşf et"],
   "All games": ["Tüm oyunlar", "All games", "Все игры", "Bütün oyunlar"],
