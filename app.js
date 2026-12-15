@@ -997,17 +997,48 @@ async function detail(id, isCurrentRoute) {
       const videoButton=event.target.closest("[data-load-video]");
       if(videoButton) {
         const iframe=document.createElement("iframe");
+        const iframeId=`gameexora-youtube-${Date.now()}`;
         const origin=encodeURIComponent(location.origin);
-        iframe.src=`https://www.youtube-nocookie.com/embed/${videoButton.dataset.loadVideo}?autoplay=1&mute=1&playsinline=1&rel=0&modestbranding=1&enablejsapi=1&origin=${origin}`;
+        iframe.src=`https://www.youtube.com/embed/${videoButton.dataset.loadVideo}?autoplay=1&mute=1&playsinline=1&rel=0&modestbranding=1&enablejsapi=1&origin=${origin}&html5=1&vq=medium`;
+        iframe.id=iframeId;
         iframe.title=showcaseItems[activeIndex].title;
         iframe.loading="lazy";
         iframe.referrerPolicy="strict-origin-when-cross-origin";
         iframe.allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
         iframe.allowFullscreen=true;
+        let playbackAttempts=0;
+        const sendPlayerCommand=(func,args=[])=>{
+          iframe.contentWindow?.postMessage(JSON.stringify({event:"command",func,args,id:iframeId}),"https://www.youtube.com");
+        };
+        const onPlayerMessage=event=>{
+          if(event.source!==iframe.contentWindow||event.origin!=="https://www.youtube.com")return;
+          let payload;
+          try{payload=typeof event.data==="string"?JSON.parse(event.data):event.data;}catch{return;}
+          if(payload?.event==="onReady") {
+            sendPlayerCommand("mute");
+            sendPlayerCommand("playVideo");
+          }
+          if(payload?.event==="onError") {
+            window.removeEventListener("message",onPlayerMessage);
+            const fallback=document.createElement("a");
+            fallback.className="detail-video-fallback";
+            fallback.href=externalUrl(showcaseItems[activeIndex].url);
+            fallback.target="_blank";
+            fallback.rel="noopener noreferrer";
+            fallback.textContent=t("Watch on YouTube");
+            iframe.replaceWith(fallback);
+          }
+        };
+        window.addEventListener("message",onPlayerMessage);
         iframe.addEventListener("load",()=>{
-          window.setTimeout(()=>{
-            iframe.contentWindow?.postMessage(JSON.stringify({event:"command",func:"playVideo",args:[]}),"https://www.youtube-nocookie.com");
-          },250);
+          iframe.contentWindow?.postMessage(JSON.stringify({event:"listening",id:iframeId}),"https://www.youtube.com");
+          const playbackTimer=window.setInterval(()=>{
+            playbackAttempts+=1;
+            sendPlayerCommand("mute");
+            sendPlayerCommand("playVideo");
+            if(playbackAttempts>=6)window.clearInterval(playbackTimer);
+          },500);
+          window.setTimeout(()=>window.removeEventListener("message",onPlayerMessage),5000);
         },{once:true});
         videoButton.replaceWith(iframe);
         return;
