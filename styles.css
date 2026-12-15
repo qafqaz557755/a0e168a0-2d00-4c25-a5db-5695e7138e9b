@@ -1,11 +1,12 @@
 :root {
-  --ink: #0b0c0f;
+  --ink: #090914;
   --paper: #f1f0eb;
   --muted: #a7a8a3;
   --line: rgba(255,255,255,.13);
-  --acid: #d8ff38;
+  --acid: #8b5cff;
+  --blue: #27a8ff;
   --orange: #ff5a36;
-  --panel: #17191d;
+  --panel: #12131e;
   --header-h: 76px;
 }
 :root[data-theme="light"] {
@@ -31,6 +32,7 @@ body {
   font-family: "Manrope", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
+::selection { background:#8b5cff;color:white; }
 .skip-link { position:fixed;top:-60px;left:16px;z-index:100;padding:10px 14px;background:var(--acid);color:var(--ink);font-size:12px;font-weight:800;transition:top .2s; }
 .skip-link:focus { top:12px; }
 button, input, select { font: inherit; }
@@ -46,17 +48,17 @@ a { color: inherit; text-decoration: none; }
   height: var(--header-h); position: fixed; z-index: 30; inset: 0 0 auto;
   display: grid; grid-template-columns: minmax(145px,auto) minmax(0,1fr) auto; column-gap: clamp(18px,2.4vw,36px); align-items: center;
   padding: 0 clamp(16px,3vw,32px); border-bottom: 1px solid var(--line);
-  background: rgba(11,12,15,.88); backdrop-filter: blur(18px);
+  background: rgba(9,9,20,.86); backdrop-filter: blur(18px);
 }
 .icon-button { border: 0; background: none; color: inherit; display: grid; place-items: center; padding: 0; }
 .menu-button { width: 38px; height: 38px; display: none; align-content: center; gap: 6px; }
 .menu-button span { display: block; width: 21px; height: 1.5px; background: currentColor; }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; white-space: nowrap; }
-.brand-mark { width: 42px; height: 42px; display: grid; place-items: center; background: var(--acid); color: var(--ink); font: 600 17px "Oswald"; transform: skew(-7deg); box-shadow:0 0 22px rgba(216,255,56,.12); }
-.brand-name { font: 600 18px "Oswald"; letter-spacing: .045em; }
+.brand-mark { width: 42px; height: 42px; display: grid; place-items: center; background:linear-gradient(135deg,var(--acid),var(--blue)); color:white; font: 600 17px "Oswald"; transform: skew(-7deg); box-shadow:0 0 24px rgba(139,92,255,.38); }
+.brand-name { font: 600 19px "Oswald"; letter-spacing: .055em; text-shadow:0 0 18px rgba(139,92,255,.24); }
 .desktop-nav { display: flex; justify-content: center; gap: clamp(16px, 2.4vw, 34px); min-width: 0; height: 100%; }
 .desktop-nav a { display: grid; place-items: center; position: relative; color: #bbbdb7; font-size: 12px; font-weight: 700; white-space: nowrap; }
-.desktop-nav a::after { content: ""; position: absolute; height: 2px; left: 0; right: 100%; bottom: -1px; background: var(--acid); transition: .25s ease; }
+.desktop-nav a::after { content: ""; position: absolute; height: 2px; left: 0; right: 100%; bottom: -1px; background:linear-gradient(90deg,var(--acid),var(--blue)); transition: .25s ease; box-shadow:0 0 12px var(--acid); }
 .desktop-nav a:hover, .desktop-nav a.active { color: white; }
 .desktop-nav a.active::after { right: 0; }
 .header-actions { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
@@ -96,18 +98,19 @@ a { color: inherit; text-decoration: none; }
   height: calc(100svh - var(--header-h)); min-height: 620px; max-height: 860px;
   position: relative; overflow: hidden;
 }
-.hero-media { position:absolute;inset:0;background:radial-gradient(circle at 75% 25%, #252a31 0%, #111318 46%, #090a0d 100%);overflow:hidden; }
+.hero-media { position:absolute;inset:0;background:radial-gradient(circle at 70% 20%, rgba(74,45,160,.48), transparent 30%),radial-gradient(circle at 78% 70%, rgba(18,120,190,.28), transparent 34%),#090914;overflow:hidden; }
 .hero-media picture,.hero-image { display:block;width:100%;height:100%; }
 .hero-image { object-fit:cover;object-position:center 22%;transform:translate3d(0,var(--parallax-offset,0),0) scale(1.04);will-change:transform; }
 .hero-content>* { animation:heroFade .72s cubic-bezier(.2,.7,.2,1) both; }
 .hero-content>*:nth-child(2) { animation-delay:.08s; }
 .hero-content>*:nth-child(3) { animation-delay:.16s; }
 .hero-content>*:nth-child(4) { animation-delay:.24s; }
-.hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8,9,11,.95) 0%, rgba(8,9,11,.58) 42%, rgba(8,9,11,.05) 75%), linear-gradient(0deg, rgba(8,9,11,.72), transparent 45%); }
-.hero-content { position: relative; z-index: 2; height: 100%; padding: 0 6.5%; display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 7.5%; max-width: 760px; }
+.hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(9,9,20,.98) 0%, rgba(9,9,20,.68) 42%, rgba(9,9,20,.12) 72%), linear-gradient(0deg, rgba(9,9,20,.82), transparent 48%); }
+.hero-content { position: relative; z-index: 2; height: 100%; padding: 0 6.5%; display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 7.5%; max-width: 780px; }
+.hero-content::before { content:"";position:absolute;left:3.5%;bottom:10%;width:220px;height:220px;border:1px solid rgba(139,92,255,.22);border-radius:50%;filter:blur(.2px);box-shadow:0 0 80px rgba(139,92,255,.12);pointer-events:none; }
 .eyebrow { display: flex; align-items: center; gap: 10px; color: var(--acid); font-size: 11px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
 .eyebrow::before { content: ""; width: 28px; height: 2px; background: currentColor; }
-.hero h1 { margin: 14px 0 12px; max-width: 650px; font: 600 clamp(54px, 7.4vw, 112px)/.86 "Oswald"; letter-spacing: -.035em; text-transform: uppercase; }
+.hero h1 { margin: 14px 0 12px; max-width: 710px; font: 600 clamp(54px, 7.4vw, 112px)/.86 "Oswald"; letter-spacing: -.035em; text-transform: uppercase; text-shadow:0 10px 40px rgba(0,0,0,.5); }
 .hero-meta { display: flex; gap: 14px; align-items: center; color: #d5d6d0; font-size: 12px; }
 .hero-meta span { display: inline-flex; align-items: center; gap: 6px; }
 .hero-meta i { width: 3px; height: 3px; background: #777a74; border-radius: 50%; }
@@ -116,13 +119,20 @@ a { color: inherit; text-decoration: none; }
   height: 52px; border: 0; padding: 0 24px; font-size: 12px; font-weight: 800;
   display: inline-flex; align-items: center; justify-content: center; gap: 12px;
 }
-.primary-button { background: var(--acid); color: var(--ink); }
-.primary-button:hover { background: #e5ff79;box-shadow:0 0 24px rgba(216,255,56,.22); }
+.primary-button { background:linear-gradient(110deg,var(--acid),var(--blue)); color:white; box-shadow:0 10px 30px rgba(139,92,255,.22); }
+.primary-button:hover { background:linear-gradient(110deg,#9d75ff,#47b7ff);box-shadow:0 0 28px rgba(139,92,255,.42); }
 .secondary-button { background: rgba(255,255,255,.09); color: white; border: 1px solid rgba(255,255,255,.16); backdrop-filter: blur(8px); }
 .hero-count { position: absolute; z-index: 3; right: 38px; bottom: 32px; display: flex; align-items: center; gap: 12px; font-size: 11px; }
 .hero-count strong { color: var(--acid); font: 500 22px "Oswald"; }
 .hero-progress { width: 90px; height: 2px; background: rgba(255,255,255,.25); }
 .hero-progress::after { content: ""; display: block; width: 25%; height: 100%; background: var(--acid); }
+.hero-showcase { position:absolute;z-index:3;right:clamp(28px,5vw,82px);bottom:8%;display:grid;gap:10px;width:min(260px,18vw); }
+.hero-showcase-card { display:grid;grid-template-columns:84px 1fr;gap:10px;align-items:center;padding:8px;border:1px solid rgba(139,92,255,.32);border-radius:10px;background:rgba(12,12,28,.78);box-shadow:0 12px 40px rgba(0,0,0,.32);backdrop-filter:blur(14px);transition:border-color .25s,transform .25s,background .25s; }
+.hero-showcase-card:hover,.hero-showcase-card:focus-visible { border-color:var(--blue);background:rgba(20,18,45,.92);transform:translateX(-6px);outline:none; }
+.hero-showcase-card img { width:84px;height:62px;border-radius:6px;object-fit:cover; }
+.hero-showcase-card span { display:grid;gap:5px;min-width:0; }
+.hero-showcase-card b { overflow:hidden;font-size:11px;text-overflow:ellipsis;white-space:nowrap; }
+.hero-showcase-card small { color:#b8b6c9;font-size:9px;line-height:1.4; }
 
 .content-section { padding: 80px 6.5%;content-visibility:auto;contain-intrinsic-size:720px; }
 .discovery-strip { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;padding:28px 6.5%;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:#101115; }
@@ -135,20 +145,20 @@ a { color: inherit; text-decoration: none; }
 .section-title { margin: 0; font: 600 clamp(32px, 4vw, 58px)/1 "Oswald"; letter-spacing: -.02em; text-transform: uppercase; }
 .section-link { font-size: 11px; font-weight: 800; border-bottom: 1px solid #777; padding-bottom: 5px; }
 .game-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 16px; }
-.game-card { position:relative;min-width:0;transition:transform .28s ease,filter .28s ease; }
-.game-card:hover { transform:translateY(-5px);filter:drop-shadow(0 16px 26px rgba(110,91,255,.16)); }
-.card-media { aspect-ratio: 4 / 5; position: relative; overflow: hidden; background: #202226; }
+.game-card { position:relative;min-width:0;padding:8px;border:1px solid rgba(139,92,255,.16);border-radius:12px;background:linear-gradient(180deg,rgba(23,24,38,.88),rgba(12,13,22,.96));transition:transform .28s ease,border-color .28s ease,box-shadow .28s ease; }
+.game-card:hover { transform:translateY(-7px);border-color:rgba(39,168,255,.52);box-shadow:0 18px 44px rgba(59,45,145,.26),0 0 24px rgba(39,168,255,.08); }
+.card-media { aspect-ratio: 4 / 5; position: relative; overflow: hidden; border-radius:8px;background: #202226; }
 .card-media img { width:100%;height:100%;object-fit:cover;transition:transform .55s cubic-bezier(.2,.7,.2,1),filter .35s; }
 .card-media-placeholder { display:grid;place-items:center;width:100%;height:100%;background:linear-gradient(145deg,#24272d,#121417);color:#71766e;font:600 clamp(26px,4vw,46px)"Oswald"; }
-.game-card:hover .card-media img { transform: scale(1.035); filter: brightness(.82); }
+.game-card:hover .card-media img { transform: scale(1.055); filter: brightness(.88) saturate(1.08); }
 .card-index { position: absolute; left: 12px; top: 12px; height: 26px; min-width: 26px; padding: 0 8px; display: grid; place-items: center; background: rgba(10,11,14,.82); font: 500 11px "Oswald"; }
-.card-info { display: block; padding-top: 14px; }
-.card-info h3 { margin: 0; font-size: 14px; line-height: 1.25; }
+.card-info { display: block; padding: 14px 4px 6px; }
+.card-info h3 { margin: 0; font-size: 15px; line-height: 1.25; }
 .card-platform { display: block; margin-top: 8px; color: #777a75; font-size: 10px; font-weight: 700; text-transform: uppercase; }
 .card-meta { display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px;color:#777a75;font-size:9px;font-weight:700;text-transform:uppercase; }
 .card-meta span+span::before { content:"·";margin-right:6px;color:#4e514c; }
 .card-meta strong { margin-left:auto;color:var(--acid);font-size:10px;letter-spacing:.03em; }
-.favorite-toggle { position:absolute;z-index:2;top:10px;right:10px;display:grid;place-items:center;width:36px;height:36px;border:1px solid rgba(255,255,255,.32);border-radius:50%;background:rgba(8,9,11,.78);color:#fff;font-size:18px;line-height:1; }
+.favorite-toggle { position:absolute;z-index:2;top:18px;right:18px;display:grid;place-items:center;width:36px;height:36px;border:1px solid rgba(255,255,255,.32);border-radius:50%;background:rgba(8,9,20,.78);color:#fff;font-size:18px;line-height:1;backdrop-filter:blur(10px); }
 .favorite-toggle.is-favorite { color:#ff5a78;border-color:#ff5a78; }
 .favorite-toggle:disabled { opacity:.55; }
 
@@ -393,24 +403,29 @@ body.page-ready #app>section:not(.page-loading) { animation:pageFade .35s ease b
 .modal.open { visibility: visible; pointer-events: auto; }
 .modal-backdrop { position: absolute; inset: 0; background: rgba(5,6,8,.72); backdrop-filter: blur(8px); opacity: 0; transition: .25s; }
 .modal.open .modal-backdrop { opacity: 1; }
-.account-panel { position: absolute; right: 0; top: 0; bottom: 0; width: min(470px, 92vw);overflow-y:auto;background: #e9e7df; color: var(--ink); padding: 48px 54px; transform: translateX(100%); transition: .35s cubic-bezier(.2,.7,.2,1); }
+.account-panel { position: absolute; right: 0; top: 0; bottom: 0; width: min(520px, 94vw);overflow-y:auto;background:linear-gradient(155deg,#15162a,#090914 58%);color:#f1f0eb;padding:48px 54px;transform:translateX(100%);transition:.35s cubic-bezier(.2,.7,.2,1);border-left:1px solid rgba(139,92,255,.28);box-shadow:-30px 0 80px rgba(0,0,0,.45); }
 .modal.open .account-panel { transform: none; }
-.modal-close { position: absolute; right: 24px; top: 24px; color: var(--ink); font-size: 28px; }
+.modal-close { position: absolute; right: 24px; top: 24px; color: #f1f0eb; font-size: 28px; }
 .account-panel h2 { margin: 24px 0 36px; font: 600 48px/.95 "Oswald"; text-transform: uppercase; }
-.account-panel .eyebrow { color: #5d6058; }
-.account-panel .eyebrow::before { background: #5d6058; }
+.account-panel .eyebrow { color: #a98cff; }
+.account-panel .eyebrow::before { background: #a98cff; }
 .account-panel form { display: flex; flex-direction: column; gap: 18px; }
-.account-panel label { display: flex; flex-direction: column; gap: 8px; color: #666860; font-size: 10px; font-weight: 800; text-transform: uppercase; }
-.account-panel input { height: 52px; border: 1px solid #bbbcb4; background: transparent; padding: 0 14px; outline: 0; }
-.account-panel input:focus { border-color: var(--ink); }
-.account-panel .primary-button { margin-top: 8px; width: 100%; background: var(--ink); color: white; }
-.auth-switch { margin-top: 18px; border: 0; background: none; color: #666860; font-size: 11px; }
+.account-panel label { display: flex; flex-direction: column; gap: 8px; color: #9d9dad; font-size: 10px; font-weight: 800; text-transform: uppercase; }
+.account-panel input { height: 52px; border: 1px solid #34354b; background:#0d0e19;color:#f1f0eb;padding:0 14px;outline:0;border-radius:5px; }
+.account-panel input:focus { border-color:var(--acid);box-shadow:0 0 0 3px rgba(139,92,255,.12); }
+.account-panel .primary-button { margin-top: 8px; width: 100%; background:linear-gradient(110deg,var(--acid),var(--blue));color:white; }
+.auth-switch { margin-top: 18px; border: 0; background: none; color: #aaaabd; font-size: 11px; }
+.account-profile-hero { display:flex;align-items:center;gap:14px;margin:20px 0 24px;padding:18px;border:1px solid rgba(139,92,255,.26);border-radius:12px;background:linear-gradient(135deg,rgba(139,92,255,.14),rgba(39,168,255,.07)); }
+.account-avatar { display:grid;place-items:center;width:76px;height:76px;flex:none;border:3px solid var(--blue);border-radius:50%;background:#24243b center/cover;color:white;font:600 28px "Oswald";box-shadow:0 0 24px rgba(39,168,255,.22); }
+.account-profile-hero>div>span { color:#9d83ff;font-size:9px;font-weight:800;letter-spacing:.12em; }
+.account-profile-hero h3 { margin:5px 0 3px;font:600 22px "Oswald";text-transform:uppercase; }
+.account-profile-hero p { margin:0;color:#9d9dad;font-size:10px; }
 .account-panel h3 { margin:24px 0 10px;font:600 19px "Oswald";text-transform:uppercase; }
 .account-list { display:grid;gap:7px; }
-.account-list-item { display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px;border:1px solid #c5c5bc;font-size:11px; }
-.account-list-item small { color:#777a73; }
+.account-list-item { display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px;border:1px solid #303148;background:#0f101b;font-size:11px;border-radius:5px; }
+.account-list-item small { color:#858899; }
 .account-list-item button { flex:none;border:0;background:transparent;color:#a4223b;font-size:10px;font-weight:800; }
-.account-list>p { color:#666860;font-size:11px;line-height:1.6; }
+.account-list>p { color:#9698a8;font-size:11px;line-height:1.6; }
 .account-list>p a { text-decoration:underline; }
 .toast { position: fixed; z-index: 80; right: 24px; bottom: 24px; max-width: 340px; background: var(--acid); color: var(--ink); padding: 14px 18px; font-size: 12px; font-weight: 800; transform: translateY(90px); transition: .3s; }
 .toast.show { transform: none; }
@@ -454,6 +469,7 @@ body.page-ready #app>section:not(.page-loading) { animation:pageFade .35s ease b
   .hero::after { background: linear-gradient(90deg, rgba(8,9,11,.86), rgba(8,9,11,.08)), linear-gradient(0deg, rgba(8,9,11,.9), transparent 60%); }
   .hero-content { padding: 0 20px 54px; justify-content: flex-end; }
   .hero h1 { font-size: clamp(52px, 18vw, 78px); max-width: 430px; }
+  .hero-showcase { display:none; }
   .hero-count { display: none; }
   .content-section { padding: 58px 20px; }
   .discovery-strip { grid-template-columns:1fr;gap:22px;padding:24px 20px; }
@@ -461,6 +477,8 @@ body.page-ready #app>section:not(.page-loading) { animation:pageFade .35s ease b
   .game-grid { grid-template-columns: repeat(2, 1fr); gap: 12px 8px; }
   .game-card:nth-child(4) { display: block; }
   .card-media { aspect-ratio: 4 / 5; max-height: none; }
+  .game-card { padding:6px;border-radius:10px; }
+  .favorite-toggle { top:14px;right:14px; }
   .feature-strip { grid-template-columns: 1fr; }
   .feature-art { min-height: 380px; }
   .feature-copy { min-height: 390px; padding: 36px 20px 30px; }

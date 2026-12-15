@@ -101,7 +101,7 @@ function renderLoadingState() {
 function initializeTheme() {
   let storedTheme="";
   try {storedTheme=localStorage.getItem("gameexora.theme")||"";} catch {}
-  const preferred=window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";
+  const preferred="dark";
   const theme=storedTheme==="light"||storedTheme==="dark"?storedTheme:preferred;
   applyTheme(theme);
 }
@@ -382,12 +382,15 @@ function databaseHome() {
     ${discoveryCategories.length?`<div><span>${escapeHTML(t("Browse by category"))}</span><div class="discovery-links">${discoveryCategories.map(category=>`<a href="#/catalog?category=${encodeURIComponent(slugify(localizedContent(category,"name"))) }">${escapeHTML(t(localizedContent(category,"name")))}</a>`).join("")}</div></div>`:""}
     ${discoveryPlatforms.length?`<div><span>${escapeHTML(t("Browse by platform"))}</span><div class="discovery-links">${discoveryPlatforms.map(platform=>`<a href="#/catalog?platform=${encodeURIComponent(slugify(localizedContent(platform,"name"))) }">${escapeHTML(t(localizedContent(platform,"name")))}</a>`).join("")}</div></div>`:""}
   </section>`:"";
+  const heroShowcase=[...games].sort((a,b)=>Number(b.view_count||0)-Number(a.view_count||0)).slice(0,3);
   app.innerHTML=`<section class="hero">
     <div class="hero-media" aria-hidden="true">${heroImage?`<picture><source media="(max-width: 760px)" srcset="${externalUrl(banner?.mobile_image_url)||externalUrl(heroImage)}"><img class="hero-image" src="${externalUrl(heroImage)}" alt="" width="1920" height="1080" fetchpriority="high" decoding="async"></picture>`:""}</div>
     <div class="hero-content"><span class="eyebrow">${escapeHTML(t(banner?"Featured banner":"Featured game"))}</span>
       <h1>${escapeHTML(headline)}</h1><p class="detail-description">${escapeHTML(description||"")}</p>
       <div class="hero-actions"><a class="primary-button" href="${escapeHTML(heroTarget)}">${escapeHTML(localizedContent(banner,"button_text")||t("Explore now"))} <span>↗</span></a><a class="secondary-button" href="#/game/${escapeHTML(hero.id)}">${escapeHTML(t("View game"))}</a></div>
-    </div><div class="hero-count"><strong>01</strong><div class="hero-progress"></div><span>${String(activeBanners.length||games.length).padStart(2,"0")}</span></div>
+    </div>
+    ${heroShowcase.length?`<aside class="hero-showcase" aria-label="${escapeHTML(t("Featured Games"))}">${heroShowcase.map((game,index)=>`<a href="#/game/${escapeHTML(game.id)}" class="hero-showcase-card"><img src="${externalUrl(game.cover)}" alt="" loading="${index===0?"eager":"lazy"}" decoding="async"><span><b>${escapeHTML(game.title)}</b><small>${game.rating?`★ ${Number(game.rating).toFixed(1)} · `:""}${escapeHTML(game.platform||t("Game"))}</small></span></a>`).join("")}</aside>`:""}
+    <div class="hero-count"><strong>01</strong><div class="hero-progress"></div><span>${String(activeBanners.length||games.length).padStart(2,"0")}</span></div>
     ${activeBanners.length>1?`<div class="hero-banner-controls" aria-label="${escapeHTML(t("Homepage banners"))}">${activeBanners.map((_,index)=>`<button data-banner="${index}" aria-label="${escapeHTML(t("Show banner"))} ${index+1}" class="${index===0?"active":""}"></button>`).join("")}</div>`:""}
   </section>${renderAdSlot("home_after_hero",adConfig)}
   ${discoveryContent}
@@ -1278,6 +1281,16 @@ async function renderAccountPanel() {
   form.elements.display_name.value=profileResult.data.display_name||"";
   form.elements.avatar_url.value=profileResult.data.avatar_url||"";
   form.elements.avatar_file.value="";
+  const profileName=profileResult.data.display_name||signedInUser.email?.split("@")[0]||"Player";
+  const avatar=document.querySelector("#accountAvatar");
+  if(avatar) {
+    avatar.textContent=Array.from(profileName)[0]?.toLocaleUpperCase(getLocale())||"G";
+    avatar.style.backgroundImage=profileResult.data.avatar_url?`url("${externalUrl(profileResult.data.avatar_url)}")`:"";
+  }
+  const name=document.querySelector("#accountName");
+  if(name)name.textContent=profileName;
+  const email=document.querySelector("#accountEmail");
+  if(email)email.textContent=signedInUser.email||"";
   const favoriteGames=(favoritesResult.data||[]).map(item=>games.find(game=>game.id===item.game_id)).filter(Boolean);
   document.querySelector("#accountFavorites").innerHTML=favoriteGames.length?favoriteGames.map(game=>`<div class="account-list-item"><a href="#/game/${escapeHTML(game.id)}">${escapeHTML(game.title)}</a><button type="button" data-favorite-game="${escapeHTML(game.id)}" aria-pressed="true">${escapeHTML(t("Remove from favorites"))}</button></div>`).join(""):`<p>${escapeHTML(t("No favorite games yet."))} <a href="#/catalog">${escapeHTML(t("Explore games"))}</a></p>`;
   const historyGames=recentlyViewedIds.map(id=>games.find(game=>game.id===id)).filter(Boolean).slice(0,6);

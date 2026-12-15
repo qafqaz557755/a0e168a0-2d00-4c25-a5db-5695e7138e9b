@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <meta name="theme-color" content="#0b0c0f" />
+    <meta name="theme-color" content="#090914" />
     <meta name="description" content="Oyunları, platformaları və oyun xəbərlərini GAMEEXORA-da kəşf edin." />
     <title>GAMEEXORA — Oyunlar, seçilmiş dünyalar</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -106,6 +106,10 @@
         <button class="auth-switch" id="forgotPassword" type="button">Şifrenizi mi unuttunuz?</button>
         <button class="auth-switch" id="authSwitch">Hesabınız yok mu? Üye olun</button>
         <section id="accountProfile" hidden>
+          <div class="account-profile-hero">
+            <span class="account-avatar" id="accountAvatar">G</span>
+            <div><span>GAMEEXORA PLAYER</span><h3 id="accountName">Player</h3><p id="accountEmail"></p></div>
+          </div>
           <form id="accountProfileForm">
             <label>Görünen ad<input name="display_name" maxlength="60" required /></label>
             <label>Profil şəkli URL-si<input name="avatar_url" type="url" maxlength="2048" placeholder="https://..." /></label>
