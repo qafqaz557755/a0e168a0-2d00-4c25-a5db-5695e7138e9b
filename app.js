@@ -969,8 +969,7 @@ async function detail(id, isCurrentRoute) {
     let activeIndex=0;
     const updateShowcase=()=>{
       const item=showcaseItems[activeIndex];
-      showcaseStage.querySelector("iframe")?.remove();
-      showcaseStage.querySelector(".detail-showcase-image")?.remove();
+      showcaseStage.querySelector("iframe,.detail-video-preview,.detail-showcase-image")?.remove();
       showcaseStage.insertAdjacentHTML("afterbegin",renderShowcaseStage(item,activeIndex));
       document.querySelector("[data-showcase-title]").textContent=item.title;
       const youtubeLink=document.querySelector("[data-showcase-youtube]");
