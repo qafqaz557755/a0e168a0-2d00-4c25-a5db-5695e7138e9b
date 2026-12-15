@@ -37,6 +37,27 @@ body[data-theme="light"] .filter-select option { background:#fff;color:#101115; 
 body[data-theme="light"] .filter-reset { color:#30332f;border-color:#c8cac3; }
 body[data-theme="light"] .filter-reset:hover { color:#101115;border-color:#6e4bd1; }
 body[data-theme="light"] .catalog-result-count { color:#555951; }
+body[data-theme="light"] .account-panel input,
+body[data-theme="light"] .profile-editor input,
+body[data-theme="light"] .profile-editor textarea,
+body[data-theme="light"] .review-text-label textarea {
+  background:#fff;
+  border-color:#c8cac3;
+  color:#101115;
+  -webkit-text-fill-color:#101115;
+}
+body[data-theme="light"] .account-panel input::placeholder,
+body[data-theme="light"] .profile-editor input::placeholder,
+body[data-theme="light"] .profile-editor textarea::placeholder,
+body[data-theme="light"] .review-text-label textarea::placeholder {
+  color:#686c66;
+  -webkit-text-fill-color:#686c66;
+}
+body[data-theme="light"] .search-overlay input {
+  background:transparent;
+  color:#f1f0eb;
+  -webkit-text-fill-color:#f1f0eb;
+}
 body[data-theme="light"] .public-footer p,body[data-theme="light"] .public-footer small,body[data-theme="light"] .footer-links a,body[data-theme="light"] .footer-consent-button { color:#414540; }
 body[data-theme="light"] .about-page p,body[data-theme="light"] .legal-page p,body[data-theme="light"] .legal-page li { color:#414540; }
 body[data-theme="light"] .about-page-head .about-lead,body[data-theme="light"] .legal-intro { color:#101115!important; }
