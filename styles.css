@@ -37,6 +37,21 @@ body[data-theme="light"] .filter-select option { background:#fff;color:#101115; 
 body[data-theme="light"] .filter-reset { color:#30332f;border-color:#c8cac3; }
 body[data-theme="light"] .filter-reset:hover { color:#101115;border-color:#6e4bd1; }
 body[data-theme="light"] .catalog-result-count { color:#555951; }
+body[data-theme="light"] .mobile-menu {
+  background:#f1f0eb;
+  color:#101115;
+  border-right:1px solid #c8cac3;
+}
+body[data-theme="light"] .mobile-menu-head,
+body[data-theme="light"] .mobile-menu nav a,
+body[data-theme="light"] .mobile-menu nav button {
+  color:#101115;
+  border-bottom-color:#c8cac3;
+}
+body[data-theme="light"] .mobile-menu-head button,
+body[data-theme="light"] .mobile-menu nav span {
+  color:#454a43;
+}
 body[data-theme="light"] .account-panel input,
 body[data-theme="light"] .profile-editor input,
 body[data-theme="light"] .profile-editor textarea,
