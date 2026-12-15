@@ -518,7 +518,26 @@ export function localizedContent(record, field) {
 
 export function formatDate(value, options = { dateStyle: "medium" }) {
   if (!value) return "—";
-  return new Intl.DateTimeFormat(currentLocale, options).format(new Date(value));
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  if (options.dateStyle === "medium") {
+    const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(String(value));
+    const year = isDateOnly ? Number(String(value).slice(0, 4)) : date.getFullYear();
+    const month = isDateOnly ? Number(String(value).slice(5, 7)) - 1 : date.getMonth();
+    const day = isDateOnly ? Number(String(value).slice(8, 10)) : date.getDate();
+    const months = {
+      az: ["yanvar","fevral","mart","aprel","may","iyun","iyul","avqust","sentyabr","oktyabr","noyabr","dekabr"],
+      en: ["January","February","March","April","May","June","July","August","September","October","November","December"],
+      ru: ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"],
+      tr: ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"]
+    };
+    const names = months[currentLocale] || months.en;
+    return currentLocale === "ru"
+      ? `${day} ${names[month]} ${year} г.`
+      : `${day} ${names[month]} ${year}`;
+  }
+  const locale = { az: "az-AZ", en: "en-US", ru: "ru-RU", tr: "tr-TR" }[currentLocale] || currentLocale;
+  return new Intl.DateTimeFormat(locale, options).format(date);
 }
 
 export function formatCurrency(value, currency = "TRY") {

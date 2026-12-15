@@ -180,7 +180,7 @@ function databaseHome() {
   }
   const hero=games.find(game=>game.is_featured)||games[0];
   const banner=activeBanners[0];
-  const heroImage=banner?.image_url||hero.hero||hero.cover;
+  const heroImage=banner?.image_url||"";
   const headline=localizedContent(banner,"title")||hero.title;
   const description=localizedContent(banner,"description")||hero.description;
   const heroTarget=banner?.destination_url?(banner.destination_url.startsWith("#/")?escapeHTML(banner.destination_url):externalUrl(banner.destination_url)||`#/game/${escapeHTML(hero.id)}`):`#/game/${escapeHTML(hero.id)}`;
@@ -231,7 +231,7 @@ function setupBannerRotation(defaultGame) {
     const title=document.querySelector(".hero h1");
     const description=document.querySelector(".hero-content .detail-description");
     const link=document.querySelector(".hero-actions .primary-button");
-    if(image){const nextImage=banner.image_url||defaultGame.hero||defaultGame.cover;image.style.setProperty("--hero-image",imageUrl(nextImage));image.style.setProperty("--hero-mobile-image",imageUrl(banner.mobile_image_url)||imageUrl(nextImage));}
+    if(image){const nextImage=banner.image_url||"";image.style.setProperty("--hero-image",imageUrl(nextImage));image.style.setProperty("--hero-mobile-image",imageUrl(banner.mobile_image_url)||imageUrl(nextImage));}
     if(title)title.textContent=localizedContent(banner,"title")||defaultGame.title;
     if(description)description.textContent=localizedContent(banner,"description")||defaultGame.description||"";
     if(link){link.href=banner.destination_url?.startsWith("#/")?banner.destination_url:externalUrl(banner.destination_url)||`#/game/${defaultGame.id}`;link.textContent=`${localizedContent(banner,"button_text")||t("Explore now")} ↗`;}
@@ -546,7 +546,7 @@ async function detail(id, isCurrentRoute) {
     ...gallery.map((image,index)=>({type:"image",url:image.image_url,alt:localizedContent(image,"alt_text")||`${game.title} ${t("Gallery image")} ${index+1}`,title:localizedContent(image,"alt_text")||game.title}))
   ];
   const renderShowcaseStage=(item,index)=>item.type==="video"
-    ?`<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(item.videoId)}" title="${escapeHTML(item.title)}" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>`
+    ?`<button type="button" class="detail-video-preview" data-load-video="${encodeURIComponent(item.videoId)}" aria-label="${escapeHTML(t("Play video"))}: ${escapeHTML(item.title)}"><img src="https://img.youtube.com/vi/${encodeURIComponent(item.videoId)}/hqdefault.jpg" alt="" loading="lazy" decoding="async"><span aria-hidden="true">▶</span><b>${escapeHTML(t("Play video"))}</b></button>`
     :`<button type="button" class="detail-showcase-image" data-showcase-open-image="${index}" aria-label="${escapeHTML(t("View image"))}: ${escapeHTML(item.alt)}"><img src="${externalUrl(item.url)}" alt="${escapeHTML(item.alt)}" decoding="async"></button>`;
   app.innerHTML = `<section class="detail-page">
     <nav class="breadcrumbs" aria-label="${escapeHTML(t("Breadcrumb"))}"><a href="#/">${escapeHTML(t("Home"))}</a><span>›</span><a href="#/catalog">${escapeHTML(t("All games"))}</a><span>›</span><span aria-current="page">${escapeHTML(game.title)}</span></nav>
@@ -601,6 +601,18 @@ async function detail(id, isCurrentRoute) {
     document.querySelectorAll("[data-showcase-prev]").forEach(button=>button.addEventListener("click",()=>moveShowcase(-1)));
     document.querySelectorAll("[data-showcase-next]").forEach(button=>button.addEventListener("click",()=>moveShowcase(1)));
     showcaseStage.addEventListener("click",event=>{
+      const videoButton=event.target.closest("[data-load-video]");
+      if(videoButton) {
+        const iframe=document.createElement("iframe");
+        iframe.src=`https://www.youtube-nocookie.com/embed/${videoButton.dataset.loadVideo}?autoplay=1`;
+        iframe.title=showcaseItems[activeIndex].title;
+        iframe.loading="lazy";
+        iframe.referrerPolicy="strict-origin-when-cross-origin";
+        iframe.allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+        iframe.allowFullscreen=true;
+        videoButton.replaceWith(iframe);
+        return;
+      }
       const button=event.target.closest("[data-showcase-open-image]");
       if(!button)return;
       const item=showcaseItems[Number(button.dataset.showcaseOpenImage)];

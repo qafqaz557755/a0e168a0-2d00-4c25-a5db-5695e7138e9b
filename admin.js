@@ -18,15 +18,10 @@ const resources = {
     title: "Oyunlar", table: "games", search: "title", order: "created_at",
     columns: [["title","Oyun"],["status","Durum"],["developer","Geliştirici"],["release_date","Çıkış tarihi"],["view_count","Görüntülenme"]],
     fields: [
-      ["title","Oyun adı","text",true],["slug","URL kısa adı","slug",true],["short_description","Kısa açıklama","textarea"],
-      ["description","Uzun açıklama","textarea"],["translations","Çeviriler","translations",{fields:[{name:"title",label:"Oyun adı"},{name:"short_description",label:"Kısa açıklama",type:"textarea"},{name:"description",label:"Uzun açıklama",type:"textarea"}]}],
-      ["cover_url","Kapak görseli","image"],["background_url","Arka plan görseli","image"],
-      ["release_date","Çıkış tarihi","date"],["developer","Geliştirici","text"],["publisher","Yayıncı","text"],["game_version","Sürüm","text"],
-      ["file_size","Dosya boyutu","text"],["languages","Diller (virgülle ayırın)","list"],["age_rating","Yaş derecelendirmesi","text"],["price","Fiyat değeri (0 = ücretsiz)","number",null,null,true],
-      ["system_requirements","Sistem gereksinimleri (JSON)","json"],["official_url","Resmî web sitesi","url"],
-      ["status","Yayın durumu","select",["draft","published","unpublished"]],
-      ["is_featured","Öne çıkan","boolean"],["is_trending","Trend","boolean"],["is_popular","Popüler","boolean"],["is_new_release","Yeni çıkan","boolean"],
-      ["category_ids","Kategoriler","relation","categories","category_id"],["platform_ids","Platformlar","relation","platforms","platform_id"]
+      ["title","Oyun adı","text",true],["slug","URL kısa adı","slug",true],
+      ["description","Oyun açıklaması","textarea",true],["cover_url","Oyun kapağı","image",true],
+      ["category_ids","Kategoriler","relation","categories","category_id"],["platform_ids","Platformlar","relation","platforms","platform_id"],
+      ["status","Yayın durumu","select",["draft","published","unpublished"]]
     ],
     addActions: true
   },
@@ -1049,8 +1044,12 @@ async function editRecord(key,id,reply=false) {
         const writePayload={...payload};
         let data,error;
         if(key==="games") {
-          // Keep the legacy database value intact without exposing pricing controls.
-          writePayload.price=Number(payload.price??record.price??0);
+          const preservedFields=["translations","short_description","background_url","release_date","developer","publisher","game_version","file_size","languages","age_rating","price","system_requirements","official_url","is_featured","is_trending","is_popular","is_new_release"];
+          preservedFields.forEach(field=>{
+            if(!(field in writePayload))writePayload[field]=record[field]??(field==="translations"?{}:field==="price"?0:null);
+          });
+          writePayload.short_description=payload.description?.slice(0,180)||record.short_description||"";
+          writePayload.price=Number(record.price??0);
           const categorySelect=form.elements.namedItem("category_ids");
           const platformSelect=form.elements.namedItem("platform_ids");
           const result=await db.rpc("save_game",{
