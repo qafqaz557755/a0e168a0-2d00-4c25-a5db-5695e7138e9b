@@ -62,6 +62,8 @@ function seoPlugin(env) {
       jsonld.image=image||undefined;
       jsonld.author=record.developer?{"@type":"Organization","name":record.developer}:undefined;
       jsonld.publisher=record.publisher?{"@type":"Organization","name":record.publisher}:undefined;
+      jsonld.featureList=record.features?.length?record.features:undefined;
+      if(record.rating>0)jsonld.aggregateRating={"@type":"AggregateRating","ratingValue":record.rating,"bestRating":5,"worstRating":1};
     } else if(record.type==="NewsArticle") {
       jsonld.headline=title;
       jsonld.image=image||undefined;
@@ -95,17 +97,24 @@ function seoPlugin(env) {
     const robots=`User-agent: *\nAllow: /\nDisallow: /admin\n${baseUrl?`Sitemap: ${baseUrl}/sitemap.xml\n`:""}`;
     emit("robots.txt",robots);
     if(!baseUrl)return;
-    const games=await fetchPublishedRows("games","slug,title,short_description,cover_url,release_date,developer,publisher,updated_at","updated_at.desc");
+    let games;
+    try {
+      games=await fetchPublishedRows("games","slug,title,short_description,cover_url,release_date,developer,publisher,updated_at,rating,features,meta_title,meta_description","updated_at.desc");
+    } catch(error) {
+      if(!String(error?.message||"").includes("HTTP 400")&&!String(error?.message||"").includes("rating")&&!String(error?.message||"").includes("meta_title"))throw error;
+      games=await fetchPublishedRows("games","slug,title,short_description,cover_url,release_date,developer,publisher,updated_at","updated_at.desc");
+    }
     const news=await fetchPublishedRows("news","slug,title,summary,cover_url,published_at,created_at","published_at.desc");
     const routes=[...staticPages];
     for(const game of games) {
       if(!game.slug)continue;
       const slug=encodeURIComponent(String(game.slug));
       routes.push({
-        path:`/game/${slug}/`,title:`${game.title} – GAMEEXORA`,
-        description:game.short_description||`${game.title} oyun məlumatları və GAMEEXORA səhifəsi.`,
+        path:`/game/${slug}/`,title:game.meta_title||`${game.title} – GAMEEXORA`,
+        description:game.meta_description||game.short_description||`${game.title} oyun məlumatları və GAMEEXORA səhifəsi.`,
         image:game.cover_url||"",type:"VideoGame",release_date:game.release_date,
         developer:game.developer,publisher:game.publisher,
+        rating:Number(game.rating)||0,features:Array.isArray(game.features)?game.features:[],
         lastmod:game.updated_at
       });
     }

@@ -37,9 +37,15 @@
         <button class="icon-button search-button" id="searchButton" aria-label="Arama">
           <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 5 5"/></svg>
         </button>
+        <button class="icon-button header-icon-button" id="themeToggle" type="button" aria-label="Açık tema" aria-pressed="false">☼</button>
+        <button class="icon-button header-icon-button notification-button" id="notificationToggle" type="button" aria-label="Bildirişlər" aria-expanded="false">◌<span aria-hidden="true"></span></button>
         <button class="text-button" id="accountButton">Giriş yap</button>
       </div>
     </header>
+    <section class="notification-panel" id="notificationPanel" aria-label="Bildirişlər" hidden>
+      <div><strong>GAMEEXORA</strong><button type="button" id="notificationClose" aria-label="Bildirişləri kapat">×</button></div>
+      <div id="notificationList"></div>
+    </section>
 
     <aside class="mobile-menu" id="mobileMenu" aria-hidden="true">
       <div class="mobile-menu-head">
@@ -97,6 +103,7 @@
           </label>
           <button class="primary-button" type="submit">Giriş yap</button>
         </form>
+        <button class="auth-switch" id="forgotPassword" type="button">Şifrenizi mi unuttunuz?</button>
         <button class="auth-switch" id="authSwitch">Hesabınız yok mu? Üye olun</button>
         <section id="accountProfile" hidden>
           <form id="accountProfileForm">
@@ -107,6 +114,8 @@
           </form>
           <h3>Favorit oyunlar</h3>
           <div id="accountFavorites" class="account-list"></div>
+          <h3>Son baxılan oyunlar</h3>
+          <div id="accountHistory" class="account-list"></div>
           <h3>Son fəaliyyət</h3>
           <div id="accountActivity" class="account-list"></div>
         </section>

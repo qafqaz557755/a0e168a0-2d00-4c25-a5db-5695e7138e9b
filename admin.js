@@ -19,9 +19,19 @@ const resources = {
     columns: [["title","Oyun"],["status","Durum"],["developer","Geliştirici"],["release_date","Çıkış tarihi"],["view_count","Görüntülenme"]],
     fields: [
       ["title","Oyun adı","text",true],["slug","URL kısa adı","slug",true],
-      ["description","Oyun açıklaması","textarea",true],["cover_url","Oyun kapağı","image",true],
+      ["description","Oyun açıklaması","textarea",true],["short_description","Kısa açıklama","textarea"],
+      ["translations","Çeviriler","translations",{fields:[{name:"title",label:"Oyun adı"},{name:"short_description",label:"Kısa açıklama",type:"textarea"},{name:"description",label:"Oyun açıklaması",type:"textarea"}]}],
+      ["cover_url","Oyun kapağı","image",true],["background_url","Banner görseli","image"],
+      ["release_date","Çıkış tarihi","date"],["developer","Geliştirici","text"],["publisher","Yayıncı","text"],
+      ["game_version","Sürüm","text"],["file_size","Dosya boyutu","text"],["languages","Diller (virgülle ayırın)","list"],
+      ["age_rating","Yaş derecelendirmesi","text"],["price","Fiyat değeri (0 = ücretsiz)","number",null,null,true],
+      ["system_requirements","Sistem gereksinimleri (JSON)","json"],["official_url","Resmî web sitesi","url"],
+      ["rating","Oyun puanı (0-5)","number"],["features","Oyun özellikleri (her satıra bir tane)","list"],
+      ["is_upcoming","Yakında çıkacak","boolean"],["download_count","İndirme sayısı","number"],
       ["category_ids","Kategoriler","relation","categories","category_id"],["platform_ids","Platformlar","relation","platforms","platform_id"],
-      ["status","Yayın durumu","select",["draft","published","unpublished"]]
+      ["meta_title","SEO başlığı","text"],["meta_description","SEO açıklaması","textarea"],
+      ["status","Yayın durumu","select",["draft","published","unpublished"]],
+      ["is_featured","Öne çıkan","boolean"],["is_trending","Trend","boolean"],["is_popular","Popüler","boolean"],["is_new_release","Yeni çıkan","boolean"]
     ],
     addActions: true
   },
@@ -1126,7 +1136,7 @@ function renderField(field,value,relations,record) {
   if(type==="list")return `<label class="admin-field">${esc(label)}<textarea ${attr} rows="3" placeholder="Her satıra bir değer">${esc(Array.isArray(value)?value.join("\n"):value||"")}</textarea></label>`;
   const inputType={date:"date",datetime:"datetime-local",number:"number",url:"url",slug:"text"}[type]||"text";
   const formatted=type==="datetime"&&value?new Date(value).toISOString().slice(0,16):value;
-  return `<label class="admin-field">${esc(label)}<input ${attr} type="${inputType}" value="${esc(formatted)}" ${type==="number"?`min="0" ${name==="price"?'step="0.01"':""}`:""} ${type==="slug"?'pattern="[a-z0-9]+(?:-[a-z0-9]+)*" title="Küçük harf, rakam ve kısa çizgi kullanın."':""}></label>`;
+  return `<label class="admin-field">${esc(label)}<input ${attr} type="${inputType}" value="${esc(formatted)}" ${type==="number"?`min="0" ${name==="rating"?`max="5" step="0.1"`:name==="price"?`step="0.01"`:""}`:""} ${type==="slug"?'pattern="[a-z0-9]+(?:-[a-z0-9]+)*" title="Küçük harf, rakam ve kısa çizgi kullanın."':""}></label>`;
 }
 
 function renderTranslationEditor(name,value,options={}) {

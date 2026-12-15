@@ -64,6 +64,12 @@ create table if not exists public.games (
   is_trending boolean not null default false,
   is_popular boolean not null default false,
   is_new_release boolean not null default false,
+  rating numeric(3,2) not null default 0 check (rating between 0 and 5),
+  features jsonb not null default '[]'::jsonb,
+  is_upcoming boolean not null default false,
+  download_count bigint not null default 0 check (download_count >= 0),
+  meta_title text not null default '',
+  meta_description text not null default '',
   view_count bigint not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -129,6 +135,15 @@ create table if not exists public.user_favorites (
   primary key (user_id, game_id)
 );
 create index if not exists user_favorites_game_id_idx on public.user_favorites(game_id);
+
+create table if not exists public.user_game_history (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  game_id uuid not null references public.games(id) on delete cascade,
+  last_viewed_at timestamptz not null default now(),
+  primary key (user_id, game_id)
+);
+create index if not exists user_game_history_user_viewed_idx
+  on public.user_game_history(user_id,last_viewed_at desc);
 revoke all on table public.user_favorites from anon, public;
 grant select, insert, delete on public.user_favorites to authenticated;
 
@@ -347,6 +362,30 @@ begin
 end;
 $$;
 
+create or replace function public.record_user_game_view(game_uuid uuid)
+returns void language plpgsql security definer set search_path = public
+as $$
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  insert into public.user_game_history(user_id,game_id,last_viewed_at)
+  values(auth.uid(),game_uuid,now())
+  on conflict(user_id,game_id) do update set last_viewed_at=excluded.last_viewed_at;
+end;
+$$;
+revoke all on function public.record_user_game_view(uuid) from public;
+grant execute on function public.record_user_game_view(uuid) to authenticated;
+
+create or replace function public.increment_game_download(game_uuid uuid)
+returns void language plpgsql security definer set search_path = public
+as $$
+begin
+  update public.games set download_count=download_count+1
+  where id=game_uuid and status='published';
+end;
+$$;
+revoke all on function public.increment_game_download(uuid) from public;
+grant execute on function public.increment_game_download(uuid) to anon, authenticated;
+
 create or replace function public.duplicate_game(source_game uuid)
 returns uuid language plpgsql security definer set search_path = public
 as $$
@@ -360,13 +399,13 @@ begin
   insert into public.games(
     title,translations,slug,short_description,description,cover_url,background_url,release_date,developer,publisher,
     game_version,file_size,languages,age_rating,price,system_requirements,official_url,status,
-    is_featured,is_trending,is_popular,is_new_release
+    is_featured,is_trending,is_popular,is_new_release,rating,features,is_upcoming,download_count,meta_title,meta_description
   ) values (
     original.title||' (Copy)',original.translations,original.slug||'-copy-'||substr(gen_random_uuid()::text,1,8),
     original.short_description,original.description,original.cover_url,original.background_url,original.release_date,
     original.developer,original.publisher,original.game_version,original.file_size,original.languages,
     original.age_rating,original.price,original.system_requirements,original.official_url,'draft',
-    false,false,false,false
+    false,false,false,false,original.rating,original.features,false,0,original.meta_title,original.meta_description
   ) returning id into copy_id;
   insert into public.game_categories(game_id,category_id) select copy_id,category_id from public.game_categories where game_id=source_game;
   insert into public.game_platforms(game_id,platform_id) select copy_id,platform_id from public.game_platforms where game_id=source_game;
@@ -413,7 +452,7 @@ begin
     insert into public.games(
     title,translations,slug,short_description,description,cover_url,background_url,release_date,developer,publisher,
       game_version,file_size,languages,age_rating,price,system_requirements,official_url,status,
-      is_featured,is_trending,is_popular,is_new_release
+      is_featured,is_trending,is_popular,is_new_release,rating,features,is_upcoming,download_count,meta_title,meta_description
     ) values (
     input_row.title,coalesce(input_row.translations,'{}'::jsonb),input_row.slug,coalesce(input_row.short_description,''),coalesce(input_row.description,''),
       coalesce(input_row.cover_url,''),coalesce(input_row.background_url,''),input_row.release_date,
@@ -421,7 +460,9 @@ begin
       coalesce(input_row.file_size,''),coalesce(input_row.languages,'{}'),coalesce(input_row.age_rating,''),
       coalesce(input_row.price,0),coalesce(input_row.system_requirements,'{}'::jsonb),coalesce(input_row.official_url,''),
       coalesce(input_row.status,'draft'),coalesce(input_row.is_featured,false),coalesce(input_row.is_trending,false),
-      coalesce(input_row.is_popular,false),coalesce(input_row.is_new_release,false)
+      coalesce(input_row.is_popular,false),coalesce(input_row.is_new_release,false),coalesce(input_row.rating,0),
+      coalesce(input_row.features,'[]'::jsonb),coalesce(input_row.is_upcoming,false),coalesce(input_row.download_count,0),
+      coalesce(input_row.meta_title,''),coalesce(input_row.meta_description,'')
     ) returning * into saved_row;
   else
     update public.games set
@@ -434,7 +475,10 @@ begin
       price=coalesce(input_row.price,0),system_requirements=coalesce(input_row.system_requirements,'{}'::jsonb),
       official_url=coalesce(input_row.official_url,''),status=coalesce(input_row.status,'draft'),
       is_featured=coalesce(input_row.is_featured,false),is_trending=coalesce(input_row.is_trending,false),
-      is_popular=coalesce(input_row.is_popular,false),is_new_release=coalesce(input_row.is_new_release,false)
+      is_popular=coalesce(input_row.is_popular,false),is_new_release=coalesce(input_row.is_new_release,false),
+      rating=coalesce(input_row.rating,0),features=coalesce(input_row.features,'[]'::jsonb),
+      is_upcoming=coalesce(input_row.is_upcoming,false),download_count=coalesce(input_row.download_count,0),
+      meta_title=coalesce(input_row.meta_title,''),meta_description=coalesce(input_row.meta_description,'')
     where id=game_uuid returning * into saved_row;
     if not found then raise exception 'Game not found'; end if;
   end if;
@@ -584,7 +628,8 @@ insert into public.website_settings(setting_key,setting_value) values
 ('footer.content','""'::jsonb),
 ('footer.copyright','""'::jsonb),
 ('site.language','"en"'::jsonb),
-('site.maintenance','{"enabled":false,"message":"We will be back shortly."}'::jsonb)
+('site.maintenance','{"enabled":false,"message":"We will be back shortly."}'::jsonb),
+('platform.premium','true'::jsonb)
 on conflict (setting_key) do nothing;
 
 alter table public.admin_roles enable row level security;
@@ -606,6 +651,9 @@ alter table public.website_settings enable row level security;
 alter table public.admin_activity enable row level security;
 alter table public.site_views enable row level security;
 alter table public.user_favorites enable row level security;
+alter table public.user_game_history enable row level security;
+revoke all on table public.user_game_history from anon, public;
+grant select, insert, update, delete on public.user_game_history to authenticated;
 
 create policy "role read self or admin" on public.admin_roles for select using (user_id=auth.uid() or public.is_admin());
 create policy "admin role write" on public.admin_roles for all using (public.is_admin()) with check (public.is_admin());
@@ -630,6 +678,9 @@ create policy "admin game videos write" on public.game_videos for all using (pub
 create policy "public active download links read" on public.download_links for select using ((status='active' and source_authorized and exists(select 1 from public.games g where g.id=game_id and g.status='published')) or public.has_permission('downloads'));
 create policy "admin download links write" on public.download_links for all using (public.has_permission('downloads')) with check (public.has_permission('downloads'));
 create policy "users manage own game favorites" on public.user_favorites for all using (user_id=auth.uid()) with check (
+  user_id=auth.uid() and exists(select 1 from public.games g where g.id=game_id and g.status='published')
+);
+create policy "users manage own game history" on public.user_game_history for all using (user_id=auth.uid()) with check (
   user_id=auth.uid() and exists(select 1 from public.games g where g.id=game_id and g.status='published')
 );
 create policy "public published reviews read" on public.reviews for select using (status='published' or user_id=auth.uid() or public.has_permission('reviews'));

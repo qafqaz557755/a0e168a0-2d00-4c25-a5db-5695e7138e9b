@@ -7,7 +7,7 @@ import { activateAds, openConsentPreferences, renderAdSlot } from "./ads.js";
 
 let games = [];
 
-const state = { query: "", genre: "all", platform: "all", releaseYear: "all", priceType: "all", sortBy: "recent" };
+const state = { query: "", genre: "all", platform: "all", releaseYear: "all", priceType: "all", sortBy: "recent", featured:false, editor:false, upcoming:false };
 const app = document.querySelector("#app");
 document.querySelector("#localePicker").innerHTML = languagePickerMarkup();
 const dateLabel = value => formatDate(value);
@@ -26,6 +26,9 @@ let bannerRotationTimer;
 let signedInUser = null;
 let favoriteGameIds = new Set();
 let publicAuthListenerRegistered = false;
+let recentlyViewedIds = [];
+let revealObserver;
+let parallaxFrame;
 const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[char]));
 function slugify(value) {
   return String(value??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase(getLocale()).replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
@@ -65,8 +68,109 @@ function parseYoutubeUrl(value) {
   return {id:""};
 }
 
+function loadRecentlyViewed() {
+  try {
+    const stored=JSON.parse(localStorage.getItem("gameexora.recentlyViewed")||"[]");
+    recentlyViewedIds=Array.isArray(stored)?stored.filter(id=>typeof id==="string").slice(0,12):[];
+  } catch {
+    recentlyViewedIds=[];
+  }
+}
+
+function rememberRecentlyViewed(gameId) {
+  if(!gameId)return;
+  recentlyViewedIds=[gameId,...recentlyViewedIds.filter(id=>id!==gameId)].slice(0,12);
+  try {localStorage.setItem("gameexora.recentlyViewed",JSON.stringify(recentlyViewedIds));} catch {}
+  if(signedInUser&&publicClient) {
+    void (async()=>{
+      const {error}=await publicClient.rpc("record_user_game_view",{game_uuid:gameId});
+      if(error&&error.code!=="PGRST202")console.error("Could not save game history:",error.message);
+    })();
+  }
+}
+
+function renderLoadingState() {
+  app.setAttribute("aria-busy","true");
+  app.innerHTML=`<section class="page-loading" aria-label="${escapeHTML(t("Loading GAMEEXORA…"))}">
+    <div class="loading-brand"><span class="brand-mark">GX</span><strong>GAMEEXORA</strong></div>
+    <div class="skeleton-hero"></div>
+    <div class="skeleton-grid">${Array.from({length:4},()=>'<span></span>').join("")}</div>
+  </section>`;
+}
+
+function initializeTheme() {
+  let storedTheme="";
+  try {storedTheme=localStorage.getItem("gameexora.theme")||"";} catch {}
+  const preferred=window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";
+  const theme=storedTheme==="light"||storedTheme==="dark"?storedTheme:preferred;
+  applyTheme(theme);
+}
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme=theme;
+  document.body.dataset.theme=theme;
+  const toggle=document.querySelector("#themeToggle");
+  if(toggle) {
+    toggle.textContent=theme==="dark"?"☼":"☾";
+    toggle.setAttribute("aria-pressed",String(theme==="light"));
+    toggle.setAttribute("aria-label",t(theme==="dark"?"Switch to light theme":"Switch to dark theme"));
+  }
+}
+
+function toggleTheme() {
+  const next=document.documentElement.dataset.theme==="dark"?"light":"dark";
+  applyTheme(next);
+  try {localStorage.setItem("gameexora.theme",next);} catch {}
+  showToast(t(next==="dark"?"Dark theme enabled.":"Light theme enabled."));
+}
+
+function renderNotifications() {
+  const list=document.querySelector("#notificationList");
+  if(!list)return;
+  const latest=[...games].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,4);
+  list.innerHTML=latest.length?latest.map(game=>`<article class="notification-item"><a href="#/game/${escapeHTML(game.id)}">${escapeHTML(game.title)}</a><small>${escapeHTML(game.is_upcoming?t("Coming soon"):t("New game added"))} · ${escapeHTML(dateLabel(game.created_at))}</small></article>`).join(""):`<p class="detail-muted">${escapeHTML(t("No notifications yet."))}</p>`;
+}
+
+function setupPremiumEffects() {
+  app.removeAttribute("aria-busy");
+  document.body.classList.add("page-ready");
+  if(window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  revealObserver?.disconnect();
+  revealObserver=new IntersectionObserver(entries=>{
+    entries.forEach(entry=>{
+      if(entry.isIntersecting) {
+        entry.target.classList.add("is-visible");
+        revealObserver.unobserve(entry.target);
+      }
+    });
+  },{rootMargin:"0px 0px -8%",threshold:.08});
+  app.querySelectorAll(".reveal,.game-card").forEach((element,index)=>{
+    element.classList.add("reveal");
+    element.style.setProperty("--reveal-delay",`${Math.min(index%4,3)*70}ms`);
+    revealObserver.observe(element);
+  });
+}
+
+function updateHeroParallax() {
+  if(window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  cancelAnimationFrame(parallaxFrame);
+  parallaxFrame=requestAnimationFrame(()=>{
+    const hero=document.querySelector(".hero");
+    if(!hero)return;
+    const offset=Math.min(window.scrollY,hero.offsetHeight)*.08;
+    hero.querySelector(".hero-media")?.style.setProperty("--parallax-offset",`${offset}px`);
+  });
+}
+
+async function loadPublishedGames(includePremiumFields=false) {
+  const premiumFields="rating,features,is_upcoming,download_count,meta_title,meta_description";
+  const baseFields="id,title,slug,short_description,description,cover_url,background_url,release_date,developer,publisher,age_rating,price,status,is_featured,is_trending,is_popular,is_new_release,created_at,view_count,game_categories(categories(name)),game_platforms(platforms(name))";
+  return publicClient.from("games").select(includePremiumFields?`${baseFields},${premiumFields}`:baseFields).eq("status","published").order("created_at",{ascending:false});
+}
+
 async function loadPublicData() {
   if(publicDataLoaded)return;
+  loadRecentlyViewed();
   publicClient=getSupabaseClient();
   if(!publicClient){backendDataActive=false;return;}
   if(!publicAuthListenerRegistered) {
@@ -86,25 +190,44 @@ async function loadPublicData() {
     syncReviewLoginAction();
     if(signedInUser)await loadFavoriteIds();
   }
-  const [gameResult,bannerResult,sectionResult,categoryResult,platformResult,settingsResult,newsResult]=await Promise.all([
-    publicClient.from("games").select("id,title,slug,short_description,description,cover_url,background_url,release_date,developer,publisher,age_rating,price,status,is_featured,is_trending,is_popular,is_new_release,created_at,view_count,game_categories(categories(name)),game_platforms(platforms(name))").eq("status","published").order("created_at",{ascending:false}),
+  const settingsResult=await publicClient.from("website_settings").select("setting_key,setting_value");
+  if(settingsResult.error)throw settingsResult.error;
+  publicSettings=Object.fromEntries((settingsResult.data||[]).map(setting=>[setting.setting_key,setting.setting_value]));
+  const premiumSchemaReady=publicSettings["platform.premium"]===true;
+  const [gameResult,bannerResult,sectionResult,categoryResult,platformResult,newsResult,reviewResult]=await Promise.all([
+    loadPublishedGames(premiumSchemaReady),
     publicClient.from("banners").select("id,title,description,image_url,mobile_image_url,destination_url,button_text,display_order").eq("is_active",true).order("display_order"),
     publicClient.from("homepage_sections").select("id,title,section_key,game_ids,is_active,display_order").eq("is_active",true).order("display_order"),
     publicClient.from("categories").select("id,name,display_order").eq("is_active",true).order("display_order"),
     publicClient.from("platforms").select("id,name,display_order").eq("is_active",true).order("display_order"),
-    publicClient.from("website_settings").select("setting_key,setting_value"),
-    publicClient.from("news").select("id,title,slug,summary,content,cover_url,status,is_featured,published_at,created_at").eq("status","published").order("published_at",{ascending:false})
+    publicClient.from("news").select("id,title,slug,summary,content,cover_url,status,is_featured,published_at,created_at").eq("status","published").order("published_at",{ascending:false}),
+    publicClient.from("reviews").select("game_id,rating").eq("status","published")
   ]);
-  const failure=[gameResult,bannerResult,sectionResult,categoryResult,platformResult,settingsResult,newsResult].find(result=>result.error);
+  const failure=[gameResult,bannerResult,sectionResult,categoryResult,platformResult,newsResult,reviewResult].find(result=>result.error);
   if(failure)throw failure.error;
+  const reviewStats=new Map();
+  (reviewResult.data||[]).forEach(review=>{
+    const current=reviewStats.get(review.game_id)||{total:0,count:0};
+    current.total+=Number(review.rating)||0;
+    current.count+=1;
+    reviewStats.set(review.game_id,current);
+  });
   games=(gameResult.data||[]).map(game=>{
     const genres=(game.game_categories||[]).map(item=>t(localizedContent(item.categories,"name"))).filter(Boolean);
     const platforms=(game.game_platforms||[]).map(item=>t(localizedContent(item.platforms,"name"))).filter(Boolean);
+    const stats=reviewStats.get(game.id);
+    const communityRating=stats?.count?stats.total/stats.count:0;
+    const releaseDate=game.release_date?new Date(`${game.release_date}T00:00:00`):null;
     return {
       ...game,id:game.id,title:localizedContent(game,"title"),short_description:localizedContent(game,"short_description"),
       description:localizedContent(game,"description")||localizedContent(game,"short_description"),cover:game.cover_url,hero:game.background_url||game.cover_url,
       genre:genres[0]||"",genres,platform:platforms.join(" · "),
-      rating:game.age_rating
+      rating:Number(game.rating)||Number(communityRating.toFixed(1)),
+      features:Array.isArray(game.features)?game.features.filter(feature=>typeof feature==="string"&&feature.trim()).slice(0,8):[],
+      is_upcoming:Boolean(game.is_upcoming)||(releaseDate?releaseDate.getTime()>Date.now():false),
+      download_count:Number(game.download_count)||0,
+      meta_title:game.meta_title||"",
+      meta_description:game.meta_description||""
     };
   });
   activeBanners=bannerResult.data||[];
@@ -116,7 +239,7 @@ async function loadPublicData() {
   publicCategories=categoryResult.data||[];
   publicPlatforms=platformResult.data||[];
   publicNews=newsResult.data||[];
-  publicSettings=Object.fromEntries((settingsResult.data||[]).map(setting=>[setting.setting_key,setting.setting_value]));
+  renderNotifications();
   const settingValue=key=>localizedValue(publicSettings[key]);
   document.title=t(settingValue("seo.title")||settingValue("site.name")||"GAMEEXORA");
   let descriptionMeta=document.querySelector('meta[name="description"]');
@@ -155,6 +278,8 @@ async function trackPublicView(path,gameId) {
 function card(game, index) {
   const title=localizedContent(game,"title")||game.title;
   const cover=externalUrl(game.cover);
+  const genre=game.genres?.[0]||game.genre;
+  const rating=Number(game.rating||0);
   return `<article class="game-card">
     <button class="favorite-toggle${favoriteGameIds.has(game.id)?" is-favorite":""}" type="button" data-favorite-game="${escapeHTML(game.id)}" aria-pressed="${favoriteGameIds.has(game.id)}" aria-label="${escapeHTML(favoriteGameIds.has(game.id)?t("Remove from favorites"):t("Add to favorites"))}">♥</button>
     <a href="#/game/${escapeHTML(game.id)}" aria-label="${escapeHTML(title)}">
@@ -165,9 +290,31 @@ function card(game, index) {
     </a>
     <div class="card-info">
       <h3><a href="#/game/${escapeHTML(game.id)}">${escapeHTML(title)}</a></h3>
-      <span class="card-platform">${escapeHTML(game.platform)}</span>
+      <div class="card-meta"><span>${escapeHTML(game.platform||t("Platform"))}</span>${genre?`<span>${escapeHTML(genre)}</span>`:""}${rating?`<strong aria-label="${escapeHTML(`${rating.toFixed(1)} / 5`)}">★ ${rating.toFixed(1)}</strong>`:""}</div>
     </div>
   </article>`;
+}
+
+function refreshLocalizedGameData() {
+  games=games.map(game=>{
+    const genres=(game.game_categories||[]).map(item=>t(localizedContent(item.categories,"name"))).filter(Boolean);
+    const platforms=(game.game_platforms||[]).map(item=>t(localizedContent(item.platforms,"name"))).filter(Boolean);
+    return {
+      ...game,
+      title:localizedContent(game,"title"),
+      short_description:localizedContent(game,"short_description"),
+      description:localizedContent(game,"description")||localizedContent(game,"short_description"),
+      genre:genres[0]||"",
+      genres,
+      platform:platforms.join(" · ")
+    };
+  });
+}
+
+function renderGameSection(title,games,link,options={}) {
+  if(!games.length)return "";
+  const id=options.id?` id="${escapeHTML(options.id)}"`:"";
+  return `<section class="content-section reveal"${id}><div class="section-head"><div><span class="section-kicker">${escapeHTML(options.kicker||"GAMEEXORA")}</span><h2 class="section-title">${escapeHTML(t(title))}</h2></div><a class="section-link" href="${escapeHTML(link)}">${escapeHTML(t("View all"))} ↗</a></div><div class="game-grid">${games.slice(0,options.limit||4).map(card).join("")}</div></section>`;
 }
 
 function home() {
@@ -191,29 +338,46 @@ function databaseHome() {
   const headline=localizedContent(banner,"title")||hero.title;
   const description=localizedContent(banner,"description")||hero.description;
   const heroTarget=banner?.destination_url?(banner.destination_url.startsWith("#/")?escapeHTML(banner.destination_url):externalUrl(banner.destination_url)||`#/game/${escapeHTML(hero.id)}`):`#/game/${escapeHTML(hero.id)}`;
-  const feature=games.find(game=>game.is_trending)||games[1]||hero;
-  const sections=publicSections.length?publicSections: [
-    {section_key:"trending",title:"Trending now",games:games.filter(g=>g.is_trending)},
-    {section_key:"popular",title:"Popular games",games:games.filter(g=>g.is_popular)},
-    {section_key:"recent",title:"Recently added",games:games.filter(g=>g.is_new_release)}
-  ];
-  const populated=sections.map(section=>({
+  const customSections=publicSections.map(section=>({
     ...section,
     games:section.game_ids?.length?section.game_ids.map(id=>games.find(game=>game.id===id)).filter(Boolean):section.games||[]
   })).filter(section=>section.is_active!==false&&section.games.length);
-  const freeGames=games.filter(game=>Number(game.price||0)===0).slice(0,4);
+  const customByKey=Object.fromEntries(customSections.map(section=>[section.section_key,section]));
+  const featuredGames=customByKey.featured?.games||games.filter(game=>game.is_featured);
+  const trendingGames=customByKey.trending?.games||games.filter(game=>game.is_trending).sort((a,b)=>b.view_count-a.view_count);
+  const popularGames=customByKey.popular?.games||games.filter(game=>game.is_popular).sort((a,b)=>b.view_count-a.view_count);
+  const latestGames=customByKey.recent?.games||[...games].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+  const editorChoice=[...games].filter(game=>game.is_featured||game.rating>=4.5).sort((a,b)=>b.rating-a.rating);
+  const upcomingGames=[...games].filter(game=>game.is_upcoming).sort((a,b)=>String(a.release_date||"9999").localeCompare(String(b.release_date||"9999")));
+  const freeGames=games.filter(game=>Number(game.price||0)===0);
+  const downloadedGames=[...games].sort((a,b)=>b.download_count-a.download_count);
   const platformSections=publicPlatforms.map(platform=>{
     const name=t(localizedContent(platform,"name"));
-    return {name,games:games.filter(game=>String(game.platform||"").split(" · ").includes(name)).slice(0,4)};
-  }).filter(section=>section.games.length).slice(0,5);
+    return {name,games:games.filter(game=>String(game.platform||"").split(" · ").includes(name))};
+  }).filter(section=>section.games.length).slice(0,6);
+  const genreSections=publicCategories.map(category=>{
+    const name=t(localizedContent(category,"name"));
+    return {name,games:games.filter(game=>game.genres?.includes(name))};
+  }).filter(section=>section.games.length).slice(0,6);
+  const recentlyViewed=recentlyViewedIds.map(id=>games.find(game=>game.id===id)).filter(Boolean);
   const latestNews=publicNews.slice(0,3);
   const discoveryCategories=publicCategories.slice(0,6);
   const discoveryPlatforms=publicPlatforms.slice(0,6);
   const adConfig=publicSettings.advertising;
-  const betweenSections=populated.length>1?renderAdSlot("home_between_sections",adConfig):"";
-  const freeSection=freeGames.length?`<section class="content-section"><div class="section-head"><h2 class="section-title">${escapeHTML(t("Free-to-play games"))}</h2><a class="section-link" href="#/catalog?price=free">${escapeHTML(t("View all"))}</a></div><div class="game-grid">${freeGames.map(card).join("")}</div></section>`:"";
-  const platformContent=platformSections.map(section=>`<section class="content-section"><div class="section-head"><h2 class="section-title">${escapeHTML(section.name)}</h2><a class="section-link" href="#/catalog">${escapeHTML(t("View all"))}</a></div><div class="game-grid">${section.games.map(card).join("")}</div></section>`).join("");
-  const newsContent=latestNews.length?`<section class="content-section"><div class="section-head"><h2 class="section-title">${escapeHTML(t("Latest gaming news"))}</h2><a class="section-link" href="#/news">${escapeHTML(t("View all"))}</a></div><div class="news-grid home-news-grid">${latestNews.map(article=>`<article class="news-card"><a href="#/news/${encodeURIComponent(article.slug)}"><div class="news-card-image" style="background-image:${imageUrl(article.cover_url)}"></div><div class="news-card-copy"><h2>${escapeHTML(localizedContent(article,"title"))}</h2><p>${escapeHTML(localizedContent(article,"summary"))}</p><small>${dateLabel(article.published_at||article.created_at)}</small></div></a></article>`).join("")}</div></section>`:"";
+  const coreSections=[
+    renderGameSection("Featured Games",featuredGames,"#/catalog?featured=1",{kicker:"CURATED",id:"featured-games"}),
+    renderGameSection("Trending Games",trendingGames,"#/catalog?sort=popular",{kicker:"MOST ACTIVE",id:"trending-games"}),
+    renderGameSection("Popular Games",popularGames,"#/catalog?sort=popular",{kicker:"COMMUNITY FAVORITES",id:"popular-games"}),
+    renderGameSection("Latest Games",latestGames,"#/catalog?sort=recent",{kicker:"NEW RELEASES",id:"latest-games"}),
+    renderGameSection("Editor's Choice",editorChoice,"#/catalog?editor=1",{kicker:"GAMEEXORA PICKS",id:"editor-choice"}),
+    renderGameSection("Upcoming Games",upcomingGames,"#/catalog?upcoming=1",{kicker:"COMING SOON",id:"upcoming-games"}),
+    renderGameSection("Free Games",freeGames,"#/catalog?price=free",{kicker:"FREE TO PLAY",id:"free-games"}),
+    renderGameSection("Most Downloaded",downloadedGames.filter(game=>game.download_count>0),"#/catalog?sort=downloaded",{kicker:"TOP DOWNLOADS",id:"most-downloaded"}),
+    renderGameSection("Recently Viewed",recentlyViewed,"#/catalog",{kicker:"YOUR HISTORY",id:"recently-viewed"})
+  ].filter(Boolean).join("");
+  const platformContent=platformSections.map(section=>renderGameSection(section.name,section.games,`#/catalog?platform=${encodeURIComponent(slugify(section.name))}`,{kicker:"BY PLATFORM"})).join("");
+  const genreContent=genreSections.map(section=>renderGameSection(section.name,section.games,`#/catalog?category=${encodeURIComponent(slugify(section.name))}`,{kicker:"BY GENRE"})).join("");
+  const newsContent=latestNews.length?`<section class="content-section reveal"><div class="section-head"><div><span class="section-kicker">GAMEEXORA JOURNAL</span><h2 class="section-title">${escapeHTML(t("Latest gaming news"))}</h2></div><a class="section-link" href="#/news">${escapeHTML(t("View all"))} ↗</a></div><div class="news-grid home-news-grid">${latestNews.map(article=>`<article class="news-card"><a href="#/news/${encodeURIComponent(article.slug)}"><div class="news-card-image" style="background-image:${imageUrl(article.cover_url)}"></div><div class="news-card-copy"><h2>${escapeHTML(localizedContent(article,"title"))}</h2><p>${escapeHTML(localizedContent(article,"summary"))}</p><small>${dateLabel(article.published_at||article.created_at)}</small></div></a></article>`).join("")}</div></section>`:"";
   const discoveryContent=(discoveryCategories.length||discoveryPlatforms.length)?`<section class="discovery-strip" aria-label="${escapeHTML(t("Browse games"))}">
     ${discoveryCategories.length?`<div><span>${escapeHTML(t("Browse by category"))}</span><div class="discovery-links">${discoveryCategories.map(category=>`<a href="#/catalog?category=${encodeURIComponent(slugify(localizedContent(category,"name"))) }">${escapeHTML(t(localizedContent(category,"name")))}</a>`).join("")}</div></div>`:""}
     ${discoveryPlatforms.length?`<div><span>${escapeHTML(t("Browse by platform"))}</span><div class="discovery-links">${discoveryPlatforms.map(platform=>`<a href="#/catalog?platform=${encodeURIComponent(slugify(localizedContent(platform,"name"))) }">${escapeHTML(t(localizedContent(platform,"name")))}</a>`).join("")}</div></div>`:""}
@@ -227,9 +391,11 @@ function databaseHome() {
     ${activeBanners.length>1?`<div class="hero-banner-controls" aria-label="${escapeHTML(t("Homepage banners"))}">${activeBanners.map((_,index)=>`<button data-banner="${index}" aria-label="${escapeHTML(t("Show banner"))} ${index+1}" class="${index===0?"active":""}"></button>`).join("")}</div>`:""}
   </section>${renderAdSlot("home_after_hero",adConfig)}
   ${discoveryContent}
-  ${populated.map((section,index)=>`<section class="content-section"><div class="section-head"><h2 class="section-title">${escapeHTML(t(localizedContent(section,"title")||section.title))}</h2><a class="section-link" href="#/catalog">${escapeHTML(t("View all"))}</a></div><div class="game-grid">${section.games.slice(0,4).map(card).join("")}</div></section>${index===0?betweenSections:""}`).join("")}
+  ${coreSections}
   ${renderAdSlot("home_below_collections",adConfig)}
-  <section class="feature-strip"><div class="feature-art" style="background-image:${imageUrl(feature.hero||feature.cover)}"></div><div class="feature-copy"><div><span class="eyebrow">${escapeHTML(t("Selected by GAMEEXORA"))}</span><h2>${escapeHTML(localizedContent(feature,"title")||feature.title)}</h2><p>${escapeHTML(localizedContent(feature,"description")||localizedContent(feature,"short_description"))}</p></div><div class="feature-footer"><a class="secondary-button" href="#/game/${escapeHTML(feature.id)}" style="background:#deddd5;color:#111;border:0">${escapeHTML(t("Explore game"))}</a></div></div></section>${freeSection}${platformContent}${newsContent}`;
+  ${platformContent}
+  ${genreContent}
+  ${newsContent}`;
   setupBannerRotation(hero);
 }
 
@@ -417,6 +583,9 @@ function catalog(query="") {
   const platformSlug=parameters.get("platform");
   if(categorySlug)state.genre=t(localizedContent(publicCategories.find(category=>slugify(localizedContent(category,"name"))===categorySlug),"name"))||"all";
   if(platformSlug)state.platform=t(localizedContent(publicPlatforms.find(platform=>slugify(localizedContent(platform,"name"))===platformSlug),"name"))||"all";
+  state.featured=parameters.has("featured");
+  state.editor=parameters.has("editor");
+  state.upcoming=parameters.has("upcoming");
   const categoryOptions=backendDataActive?publicCategories.map(category=>t(localizedContent(category,"name"))):[...new Set(games.map(game=>game.genre))];
   const platformOptions=backendDataActive?publicPlatforms.map(platform=>t(localizedContent(platform,"name"))):["PC","PS5","XBOX","SWITCH"];
   const releaseYears=[...new Set(games.map(game=>String(game.release_date||"").slice(0,4)).filter(year=>/^\d{4}$/.test(year)))].sort((a,b)=>b.localeCompare(a));
@@ -432,6 +601,7 @@ function catalog(query="") {
         <option value="recent" ${state.sortBy==="recent"?"selected":""}>${escapeHTML(t("Recently added"))}</option>
         <option value="release" ${state.sortBy==="release"?"selected":""}>${escapeHTML(t("Release date"))}</option>
         <option value="popular" ${state.sortBy==="popular"?"selected":""}>${escapeHTML(t("Popularity"))}</option>
+        <option value="downloaded" ${state.sortBy==="downloaded"?"selected":""}>${escapeHTML(t("Most downloaded"))}</option>
         <option value="title" ${state.sortBy==="title"?"selected":""}>${escapeHTML(t("Name"))}</option>
         <option value="price-low" ${state.sortBy==="price-low"?"selected":""}>${escapeHTML(t("Price: low to high"))}</option>
         <option value="price-high" ${state.sortBy==="price-high"?"selected":""}>${escapeHTML(t("Price: high to low"))}</option>
@@ -452,7 +622,7 @@ function bindCatalog() {
   document.querySelector("#priceTypeFilter").addEventListener("change", e => { state.priceType=e.target.value; renderCatalog(); });
   document.querySelector("#sortFilter").addEventListener("change", e => { state.sortBy=e.target.value; renderCatalog(); });
   document.querySelector("#clearCatalogFilters").addEventListener("click",()=>{
-    state.query="";state.genre="all";state.platform="all";state.releaseYear="all";state.priceType="all";state.sortBy="recent";
+    state.query="";state.genre="all";state.platform="all";state.releaseYear="all";state.priceType="all";state.sortBy="recent";state.featured=false;state.editor=false;state.upcoming=false;
     document.querySelector("#catalogSearch").value="";
     ["genreFilter","platformFilter","releaseYearFilter","priceTypeFilter","sortFilter"].forEach(id=>document.querySelector(`#${id}`).value=id==="sortFilter"?"recent":"all");
     renderCatalog();
@@ -465,12 +635,16 @@ function renderCatalog() {
     (state.genre==="all" || g.genre===state.genre || (g.genres||[]).includes(state.genre)) &&
     (state.platform==="all" || g.platform.includes(state.platform)) &&
     (state.releaseYear==="all" || String(g.release_date||"").startsWith(state.releaseYear)) &&
-    (state.priceType==="all" || (state.priceType==="free"?Number(g.price||0)===0:Number(g.price||0)>0))
+    (state.priceType==="all" || (state.priceType==="free"?Number(g.price||0)===0:Number(g.price||0)>0)) &&
+    (!state.featured||g.is_featured) &&
+    (!state.editor||g.is_featured||Number(g.rating||0)>=4.5) &&
+    (!state.upcoming||g.is_upcoming)
   );
   const sorters={
     recent:(a,b)=>new Date(b.created_at||0)-new Date(a.created_at||0),
     release:(a,b)=>String(b.release_date||"").localeCompare(String(a.release_date||"")),
     popular:(a,b)=>Number(b.view_count||0)-Number(a.view_count||0),
+    downloaded:(a,b)=>Number(b.download_count||0)-Number(a.download_count||0),
     title:(a,b)=>String(a.title||"").localeCompare(String(b.title||""),getLocale()),
     "price-low":(a,b)=>Number(a.price||0)-Number(b.price||0),
     "price-high":(a,b)=>Number(b.price||0)-Number(a.price||0)
@@ -558,6 +732,7 @@ async function detail(id, isCurrentRoute) {
     images=imageResult.data||[];videos=videoResult.data||[];downloads=downloadResult.data||[];reviews=reviewResult.data||[];
   }
   if(requestId!==detailRequest||!isCurrentRoute())return;
+  rememberRecentlyViewed(game.id);
   const galleryItems=[...images];
   if(game.cover&&!galleryItems.some(image=>image.image_url===game.cover))galleryItems.unshift({image_url:game.cover,alt_text:`${game.title} cover`,is_cover:true});
   const gallery=galleryItems.filter((image,index)=>externalUrl(image.image_url)&&galleryItems.findIndex(item=>item.image_url===image.image_url)===index);
@@ -573,8 +748,10 @@ async function detail(id, isCurrentRoute) {
   const metadataRows=[
     [t("Release date"),game.release_date?dateLabel(game.release_date):""],
     [t("Developer"),game.developer],[t("Publisher"),game.publisher],[t("Age rating"),game.age_rating],
-    [t("Price category"),Number(game.price||0)===0?t("Free"):t("Paid")]
+    [t("Price category"),Number(game.price||0)===0?t("Free"):t("Paid")],
+    [t("Game rating"),game.rating?`${Number(game.rating).toFixed(1)} / 5`:""]
   ].filter(([,value])=>value);
+  const featureList=Array.isArray(game.features)?game.features.filter(feature=>typeof feature==="string"&&feature.trim()).slice(0,8):[];
   const showcaseItems=[
     ...videoIds.map(({video,id:videoId})=>({type:"video",videoId,url:video.youtube_url,title:localizedContent(video,"title")||`${game.title} ${t("Gameplay")}`})),
     ...gallery.map((image,index)=>({type:"image",url:image.image_url,alt:localizedContent(image,"alt_text")||`${game.title} ${t("Gallery image")} ${index+1}`,title:localizedContent(image,"alt_text")||game.title}))
@@ -590,11 +767,12 @@ async function detail(id, isCurrentRoute) {
         <div class="detail-showcase-caption"><p data-showcase-title>${escapeHTML(showcaseItems[0].title)}</p><a data-showcase-youtube href="${showcaseItems[0].type==="video"?externalUrl(showcaseItems[0].url):"#"}" target="_blank" rel="noopener noreferrer" ${showcaseItems[0].type==="video"?"":"hidden"}>${escapeHTML(t("Watch on YouTube"))} ↗</a></div>
         <div class="detail-showcase-strip"><button type="button" class="detail-showcase-strip-arrow" data-showcase-prev aria-label="${escapeHTML(t("Önceki"))}">‹</button><div class="detail-showcase-thumbnails" data-showcase-thumbnails>${showcaseItems.map((item,index)=>`<button type="button" class="detail-showcase-thumb${index===0?" active":""}" data-showcase-index="${index}" aria-pressed="${index===0}" aria-label="${escapeHTML(item.title)}"><img src="${item.type==="video"?`https://img.youtube.com/vi/${encodeURIComponent(item.videoId)}/hqdefault.jpg`:externalUrl(item.url)}" alt="" loading="lazy" decoding="async">${item.type==="video"?'<span class="detail-showcase-play" aria-hidden="true">▶</span>':""}</button>`).join("")}</div><button type="button" class="detail-showcase-strip-arrow" data-showcase-next aria-label="${escapeHTML(t("Sonraki"))}">›</button></div>
       </div>`:`<div class="detail-showcase-empty">${escapeHTML(game.title)}</div>`}</div>
-      <aside class="detail-product-info"><span class="eyebrow">${escapeHTML((game.genres||[game.genre]).filter(Boolean).join(" · "))}${game.platform?` · ${escapeHTML(game.platform)}`:""}</span><h1>${escapeHTML(game.title)}</h1><p class="detail-description">${escapeHTML(game.description||"")}</p><div class="detail-product-tags">${(game.genres||[game.genre]).filter(Boolean).map(genre=>`<span>${escapeHTML(genre)}</span>`).join("")}${game.platform?`<span>${escapeHTML(game.platform)}</span>`:""}</div><button class="favorite-action${favoriteGameIds.has(game.id)?" is-favorite":""}" type="button" data-favorite-game="${escapeHTML(game.id)}" aria-pressed="${favoriteGameIds.has(game.id)}">${escapeHTML(favoriteGameIds.has(game.id)?t("Remove from favorites"):t("Add to favorites"))}</button>${downloads.length?"":renderAdSlot("detail_sidebar",publicSettings.advertising)}</aside>
+      <aside class="detail-product-info"><span class="eyebrow">${escapeHTML((game.genres||[game.genre]).filter(Boolean).join(" · "))}${game.platform?` · ${escapeHTML(game.platform)}`:""}</span><h1>${escapeHTML(game.title)}</h1>${game.rating?`<div class="detail-rating" aria-label="${escapeHTML(`${Number(game.rating).toFixed(1)} / 5`)}"><span>★</span><strong>${Number(game.rating).toFixed(1)}</strong><small>/ 5</small></div>`:""}<p class="detail-description">${escapeHTML(game.description||"")}</p><div class="detail-product-tags">${(game.genres||[game.genre]).filter(Boolean).map(genre=>`<span>${escapeHTML(genre)}</span>`).join("")}${game.platform?`<span>${escapeHTML(game.platform)}</span>`:""}</div><div class="detail-actions"><button class="favorite-action${favoriteGameIds.has(game.id)?" is-favorite":""}" type="button" data-favorite-game="${escapeHTML(game.id)}" aria-pressed="${favoriteGameIds.has(game.id)}">${escapeHTML(favoriteGameIds.has(game.id)?t("Remove from favorites"):t("Add to favorites"))}</button><button class="share-action" type="button" data-share-game="${escapeHTML(game.id)}">${escapeHTML(t("Share"))}</button></div>${downloads.length?"":renderAdSlot("detail_sidebar",publicSettings.advertising)}</aside>
     </div>
     <div class="detail-extra">
       ${metadataRows.length||game.official_url?`<section class="detail-block"><h2>${escapeHTML(t("Game information"))}</h2><dl class="game-facts">${metadataRows.map(([label,value])=>`<div><dt>${escapeHTML(label)}</dt><dd>${escapeHTML(value)}</dd></div>`).join("")}${game.official_url?`<div><dt>${escapeHTML(t("Official website"))}</dt><dd><a href="${externalUrl(game.official_url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(t("Visit official website"))} ↗</a></dd></div>`:""}</dl></section>`:""}
       ${requirements?`<section class="detail-block"><h2>${escapeHTML(t("System requirements"))}</h2><div class="game-requirements">${requirements}</div></section>`:""}
+      ${featureList.length?`<section class="detail-block"><h2>${escapeHTML(t("Game features"))}</h2><ul class="game-feature-list">${featureList.map(feature=>`<li>${escapeHTML(feature)}</li>`).join("")}</ul></section>`:""}
       ${downloads.length?`<section class="detail-block"><h2>${escapeHTML(t("Download"))}</h2><div class="detail-downloads">${downloads.map(link=>`<a href="${externalUrl(link.destination_url)}" target="_blank" rel="noopener noreferrer"><span><b>${escapeHTML(localizedContent(link,"title"))}</b><small>${escapeHTML([localizedContent(link,"source_name"),localizedContent(link.platforms,"name"),link.file_size,link.version,link.language].filter(Boolean).join(" · "))} ${escapeHTML(t(" · External destination"))}</small></span><i>${escapeHTML(t("Download"))}</i></a>`).join("")}</div></section>`:""}
       ${relatedGames.length?`<section class="detail-block"><h2>${escapeHTML(t("Related games"))}</h2><div class="game-grid related-game-grid">${relatedGames.map(card).join("")}</div></section>`:""}
       <section class="detail-block"><h2>${escapeHTML(t("Player reviews"))}</h2>${reviews.length?`<div class="detail-reviews">${reviews.map(renderReview).join("")}</div>`:`<p class="detail-muted">${escapeHTML(t("No published reviews yet."))}</p>`}${reviewFormMarkup()}</section>
@@ -660,6 +838,14 @@ async function detail(id, isCurrentRoute) {
   lightbox.querySelector(".gallery-lightbox-close").addEventListener("click",()=>lightbox.close());
   lightbox.addEventListener("click",event=>{if(event.target===lightbox)lightbox.close();});
   lightbox.addEventListener("close",()=>{lightbox.querySelector("img").removeAttribute("src");});
+  document.querySelectorAll(".detail-downloads a").forEach(link=>{
+    link.addEventListener("click",()=>{
+      if(!publicClient)return;
+      void publicClient.rpc("increment_game_download",{game_uuid:id}).then(({error})=>{
+        if(error&&error.code!=="PGRST202")console.error("Could not record download:",error.message);
+      });
+    });
+  });
   const reviewForm=document.querySelector("#reviewForm");
   reviewForm?.addEventListener("submit",async event=>{
     event.preventDefault();
@@ -688,6 +874,23 @@ async function detail(id, isCurrentRoute) {
     }
   });
   document.querySelector("[data-review-sign-in]")?.addEventListener("click",openAccountModal);
+}
+
+async function shareCurrentGame(gameId) {
+  const game=games.find(item=>item.id===gameId);
+  if(!game)return;
+  const url=new URL(location.href);
+  url.hash=`#/game/${encodeURIComponent(game.slug||game.id)}`;
+  const shareData={title:game.title,text:game.short_description||game.description,url:url.href};
+  try {
+    if(navigator.share)await navigator.share(shareData);
+    else {
+      await navigator.clipboard.writeText(url.href);
+      showToast(t("Game link copied."));
+    }
+  } catch(error) {
+    if(error?.name!=="AbortError")showToast(t("Unable to share this game."));
+  }
 }
 
 function renderReview(review) {
@@ -760,11 +963,12 @@ async function route(trackView = true) {
     updatePageMetadata(path);
     appendPublicFooter();
     void activateAds(publicSettings.advertising);
+    setupPremiumEffects();
     window.scrollTo({top:0,behavior:"instant"});
     return;
   }
   if(hasSupabaseConfig()) {
-    app.innerHTML=`<section class="admin-loading public-loading"><span></span>${escapeHTML(t("Loading GAMEEXORA…"))}</section>`;
+    renderLoadingState();
     try {
       await loadPublicData();
       if(!isCurrentRoute())return;
@@ -787,6 +991,7 @@ async function route(trackView = true) {
   } else {
     backendDataActive=false;
     app.innerHTML=`<section class="public-empty"><span class="eyebrow">${escapeHTML(t("GAMEEXORA / SETUP REQUIRED"))}</span><h1>${escapeHTML(t("Connect the live catalogue."))}</h1><p>${escapeHTML(t("The public store is disabled until Supabase is configured. Add the project URL and public anon key to"))} <code>.env.local</code>, ${escapeHTML(t("apply"))} <code>supabase/schema.sql</code>, ${escapeHTML(t("then visit /admin to publish games. No demo records are shown as live content."))}</p></section>`;
+    setupPremiumEffects();
     return;
   }
   document.querySelectorAll(".desktop-nav a").forEach(a=>a.classList.remove("active"));
@@ -816,6 +1021,7 @@ async function route(trackView = true) {
     appendPublicFooter();
     void activateAds(publicSettings.advertising);
   }
+  setupPremiumEffects();
   window.scrollTo({top:0, behavior:"instant"});
 }
 
@@ -874,8 +1080,8 @@ function updatePageMetadata(path) {
   const article=normalized.startsWith("/news/")?publicNews.find(item=>item.slug===requested):null;
   const heading=app.querySelector("h1")?.textContent.trim();
   const brand=localizedValue(publicSettings["site.name"])||"GAMEEXORA";
-  const pageTitle=game?.title||localizedContent(article,"title")||heading||localizedValue(publicSettings["seo.title"])||brand;
-  const description=game?.short_description||localizedContent(article,"summary")||localizedValue(publicSettings["seo.description"])||localizedValue(publicSettings["site.description"])||"";
+  const pageTitle=game?.meta_title||game?.title||localizedContent(article,"title")||heading||localizedValue(publicSettings["seo.title"])||brand;
+  const description=game?.meta_description||game?.short_description||localizedContent(article,"summary")||localizedValue(publicSettings["seo.description"])||localizedValue(publicSettings["site.description"])||"";
   const image=game?.cover||article?.cover_url||externalUrl(localizedValue(publicSettings["site.logo_url"]));
   document.title=pageTitle===brand?pageTitle:`${pageTitle} | ${brand}`;
   const setMeta=(name,content,attribute="name")=>{
@@ -988,6 +1194,8 @@ document.addEventListener("click", e => {
   }
   const report=e.target.closest("[data-report]");
   if(report)reportReview(report.dataset.report);
+  const share=e.target.closest("[data-share-game]");
+  if(share)void shareCurrentGame(share.dataset.shareGame);
   if(e.target.closest("[data-manage-ad-consent]")) {
     if(!openConsentPreferences(publicSettings.advertising))showToast(t("Consent preferences are available through the configured CMP."));
   }
@@ -1036,6 +1244,17 @@ const accountModal=document.querySelector("#accountModal");
 document.querySelector("#accountButton").addEventListener("click",()=>{
   openAccountModal();
 });
+document.querySelector("#themeToggle").addEventListener("click",toggleTheme);
+document.querySelector("#notificationToggle").addEventListener("click",()=>{
+  const panel=document.querySelector("#notificationPanel");
+  const open=panel.hidden;
+  panel.hidden=!open;
+  document.querySelector("#notificationToggle").setAttribute("aria-expanded",String(open));
+});
+document.querySelector("#notificationClose").addEventListener("click",()=>{
+  document.querySelector("#notificationPanel").hidden=true;
+  document.querySelector("#notificationToggle").setAttribute("aria-expanded","false");
+});
 function openAccountModal() {
   const signedIn=Boolean(signedInUser);
   document.querySelector("#authForm").hidden=signedIn;
@@ -1061,6 +1280,8 @@ async function renderAccountPanel() {
   form.elements.avatar_file.value="";
   const favoriteGames=(favoritesResult.data||[]).map(item=>games.find(game=>game.id===item.game_id)).filter(Boolean);
   document.querySelector("#accountFavorites").innerHTML=favoriteGames.length?favoriteGames.map(game=>`<div class="account-list-item"><a href="#/game/${escapeHTML(game.id)}">${escapeHTML(game.title)}</a><button type="button" data-favorite-game="${escapeHTML(game.id)}" aria-pressed="true">${escapeHTML(t("Remove from favorites"))}</button></div>`).join(""):`<p>${escapeHTML(t("No favorite games yet."))} <a href="#/catalog">${escapeHTML(t("Explore games"))}</a></p>`;
+  const historyGames=recentlyViewedIds.map(id=>games.find(game=>game.id===id)).filter(Boolean).slice(0,6);
+  document.querySelector("#accountHistory").innerHTML=historyGames.length?historyGames.map(game=>`<div class="account-list-item"><a href="#/game/${escapeHTML(game.id)}">${escapeHTML(game.title)}</a><small>${escapeHTML(game.platform||t("Game"))}</small></div>`).join(""):`<p>${escapeHTML(t("No recently viewed games yet."))}</p>`;
   document.querySelector("#accountActivity").innerHTML=reviewsResult.data?.length?reviewsResult.data.map(review=>`<div class="account-list-item"><span>${escapeHTML(review.games?.title||t("Game"))} · ${escapeHTML(`${review.rating}/5`)} · ${escapeHTML(t(review.status))}</span><small>${escapeHTML(dateLabel(review.created_at))}</small></div>`).join(""):`<p>${escapeHTML(t("No activity yet."))}</p>`;
 }
 document.querySelectorAll("[data-close-modal]").forEach(b=>b.addEventListener("click",()=>{ accountModal.classList.remove("open"); accountModal.setAttribute("aria-hidden","true"); }));
@@ -1091,6 +1312,13 @@ document.querySelector("#authForm").addEventListener("submit",async e=>{
     accountModal.classList.remove("open");accountModal.setAttribute("aria-hidden","true");
   } catch(error){showToast(error.message||t("Account request failed."));}
   finally{button.disabled=false;}
+});
+document.querySelector("#forgotPassword").addEventListener("click",async()=>{
+  if(!publicClient)return;
+  const email=document.querySelector('#authForm input[type="email"]').value.trim();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){showToast(t("Enter your email address first."));return;}
+  const {error}=await publicClient.auth.resetPasswordForEmail(email,{redirectTo:`${location.origin}/?reset-password`});
+  showToast(error?`${t("Password reset failed:")} ${error.message}`:t("Check your email for the password reset link."));
 });
 document.querySelector("#accountProfileForm").addEventListener("submit",async event=>{
   event.preventDefault();
@@ -1129,9 +1357,12 @@ document.querySelector("#accountProfileForm").addEventListener("submit",async ev
 });
 
 window.addEventListener("hashchange",route);
+window.addEventListener("scroll",updateHeroParallax,{passive:true});
 initializeI18n();
+initializeTheme();
 document.addEventListener("localechange",()=>{
   if(!document.body.classList.contains("admin-mode")) {
+    refreshLocalizedGameData();
     state.genre="all";
     state.platform="all";
     route(false);
