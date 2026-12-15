@@ -650,9 +650,11 @@ body.page-ready #app>section:not(.page-loading) { animation:pageFade .35s ease b
   .text-button { display: none; }
   .search-button { width: 34px; }
   .header-actions { gap: 4px; }
-  .header-actions .locale-picker-toggle { width: 112px; max-width: 112px; min-height: 31px; padding: 0 5px; font-size: 8px; }
-  .header-actions .locale-label { gap: 5px; }
-  .header-actions .locale-flag { width: 17px; }
+  .header-actions .locale-picker-toggle { width: 46px; max-width: 46px; min-height: 31px; padding: 0 5px; font-size: 8px; }
+  .header-actions .locale-label { gap: 0; }
+  .header-actions .locale-label>span { display:none; }
+  .header-actions .locale-flag { width: 20px; }
+  .header-actions .locale-picker-chevron { width:7px; }
   .header-icon-button { width:32px;height:32px;font-size:14px; }
   .hero { height: 720px; max-height: none; min-height: 620px; }
   .hero-image { object-position:62% center; }
@@ -728,6 +730,15 @@ body.page-ready #app>section:not(.page-loading) { animation:pageFade .35s ease b
   .profile-game-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .notification-panel { right:16px;top:72px; }
   .skeleton-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+
+@media (max-width: 360px) {
+  .topbar { grid-template-columns:44px 32px auto; }
+  .brand-name { display:none; }
+  .header-actions { gap:3px; }
+  .header-actions .locale-picker-toggle { width:42px;max-width:42px; }
+  .header-actions .locale-flag { width:18px; }
+  .header-icon-button,.search-button { width:30px;height:30px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

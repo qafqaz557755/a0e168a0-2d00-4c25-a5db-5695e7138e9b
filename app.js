@@ -997,12 +997,18 @@ async function detail(id, isCurrentRoute) {
       const videoButton=event.target.closest("[data-load-video]");
       if(videoButton) {
         const iframe=document.createElement("iframe");
-        iframe.src=`https://www.youtube-nocookie.com/embed/${videoButton.dataset.loadVideo}?autoplay=1`;
+        const origin=encodeURIComponent(location.origin);
+        iframe.src=`https://www.youtube-nocookie.com/embed/${videoButton.dataset.loadVideo}?autoplay=1&mute=1&playsinline=1&rel=0&modestbranding=1&enablejsapi=1&origin=${origin}`;
         iframe.title=showcaseItems[activeIndex].title;
         iframe.loading="lazy";
         iframe.referrerPolicy="strict-origin-when-cross-origin";
         iframe.allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
         iframe.allowFullscreen=true;
+        iframe.addEventListener("load",()=>{
+          window.setTimeout(()=>{
+            iframe.contentWindow?.postMessage(JSON.stringify({event:"command",func:"playVideo",args:[]}),"https://www.youtube-nocookie.com");
+          },250);
+        },{once:true});
         videoButton.replaceWith(iframe);
         return;
       }
