@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
+    <a class="skip-link" href="#app">İçeriğe geç</a>
     <div class="noise" aria-hidden="true"></div>
     <header class="topbar">
       <button class="icon-button menu-button" id="menuButton" aria-label="Menüyü aç">
@@ -55,6 +56,7 @@
         <a href="#/terms">Kullanım Koşulları <span>07</span></a>
         <a href="#/cookies">Çerez Bilgileri <span>08</span></a>
         <a href="#/contact">İletişim <span>09</span></a>
+        <button type="button" id="mobileAccountButton">Giriş yap <span>10</span></button>
       </nav>
     </aside>
 
@@ -80,7 +82,7 @@
       </div>
     </div>
 
-    <div class="modal" id="accountModal" aria-hidden="true">
+    <div class="modal" id="accountModal" role="dialog" aria-modal="true" aria-labelledby="authTitle" aria-hidden="true">
       <div class="modal-backdrop" data-close-modal></div>
       <div class="account-panel">
         <button class="icon-button modal-close" data-close-modal aria-label="Kapat">×</button>
